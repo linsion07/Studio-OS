@@ -701,6 +701,75 @@ mod tests {
     }
 
     #[test]
+    fn rejection_and_school_return_follow_distinct_paths() {
+        for result in [SchoolResult::Rejected, SchoolResult::Returned] {
+            let mut proposal = draft();
+            proposal
+                .advance(Role::Initiator, Change::Confirm, 2)
+                .unwrap();
+            proposal
+                .advance(Role::Initiator, Change::Submit, 3)
+                .unwrap();
+            proposal
+                .advance(
+                    Role::Teacher,
+                    Change::Review {
+                        decision: ReviewDecision::Approve,
+                        note: String::new(),
+                    },
+                    4,
+                )
+                .unwrap();
+            let reopen = matches!(result, SchoolResult::Returned);
+            proposal
+                .advance(
+                    Role::Teacher,
+                    Change::RecordSchool {
+                        result,
+                        note: "校方批复".into(),
+                        reference: String::new(),
+                        decision_date: "2026-12-15".into(),
+                    },
+                    5,
+                )
+                .unwrap();
+            assert_eq!(proposal.editable(), reopen);
+            assert!(proposal.advance(Role::Initiator, Change::Start, 6).is_err());
+        }
+        let mut proposal = draft();
+        proposal
+            .advance(Role::Initiator, Change::Confirm, 2)
+            .unwrap();
+        proposal
+            .advance(Role::Initiator, Change::Submit, 3)
+            .unwrap();
+        assert!(proposal
+            .advance(
+                Role::Teacher,
+                Change::Review {
+                    decision: ReviewDecision::Reject,
+                    note: String::new(),
+                },
+                4
+            )
+            .is_err());
+        proposal
+            .advance(
+                Role::Teacher,
+                Change::Review {
+                    decision: ReviewDecision::Reject,
+                    note: "重复采购".into(),
+                },
+                5,
+            )
+            .unwrap();
+        assert_eq!(proposal.status, Status::TeacherRejected);
+        assert!(proposal
+            .advance(Role::Initiator, Change::Confirm, 6)
+            .is_err());
+    }
+
+    #[test]
     fn money_rounds_to_cents_and_excludes_alternatives() {
         let mut c = content();
         c.materials.push(Material {

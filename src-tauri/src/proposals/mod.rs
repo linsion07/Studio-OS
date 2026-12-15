@@ -69,7 +69,7 @@ pub async fn proposal_list(
     let query: String = query.trim().chars().take(140).collect();
     db.run(move |db| {
         let clause = "WHERE (?1='' OR instr(lower(title),lower(?1))>0 OR instr(lower(author),lower(?1))>0)
-             AND (?2=0 OR submitted=1)";
+             AND (?2=0 OR (submitted=1 AND status<>'\"returned\"'))";
         let total = db.query_row(&format!("SELECT count(*) FROM proposals {clause}"), params![query,review], |r| r.get(0))?;
         let mut statement = db.prepare(&format!(
             "SELECT id,title,author,teacher,partner,status,budget_cents,updated_at FROM proposals {clause}
@@ -176,7 +176,7 @@ fn mutate(
     let tx = db.transaction()?;
     let current = load(&tx, &mutation.id)?;
     let mut previous_revision = 0;
-    let (proposal, event) = if let Some(mut proposal) = current {
+    let (proposal, mut event) = if let Some(mut proposal) = current {
         if proposal.version != mutation.version {
             return Ok(Err("提案已被更新，请刷新后再操作"));
         }
@@ -209,6 +209,15 @@ fn mutate(
         return Ok(Err("所选项目已不存在"));
     }
     if event.kind == "linked" {
+        if !proposal.links.asset_id.is_empty() {
+            let physical: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM records WHERE kind='asset' AND id=?1 AND json_extract(data,'$.category')='实体资产')",
+                [&proposal.links.asset_id], |row| row.get(0),
+            )?;
+            if !physical {
+                return Ok(Err("请选择实体资产档案"));
+            }
+        }
         let links = &proposal.links;
         if !project_exists(&tx, &links.project_id)? {
             return Ok(Err("所选执行项目已不存在"));
@@ -218,6 +227,38 @@ fn mutate(
             {
                 return Ok(Err("关联的待办及资产必须属于同一项目，或均为独立记录"));
             }
+        }
+    }
+    if event.kind == "linked" || event.kind == "archived" {
+        let mut summary = Vec::new();
+        for (kind, label, id) in [
+            ("project", "项目", &proposal.links.project_id),
+            ("task", "待办", &proposal.links.task_id),
+            ("asset", "实体资产", &proposal.links.asset_id),
+        ] {
+            if id.is_empty() {
+                continue;
+            }
+            let name: Option<String> = tx
+                .query_row(
+                    "SELECT json_extract(data,'$.name') FROM records WHERE kind=?1 AND id=?2",
+                    params![kind, id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let Some(name) = name else {
+                return Ok(Err("执行记录已删除，请先更新提案关联"));
+            };
+            summary.push(format!("{label} · {name}"));
+        }
+        if !proposal.links.nas_path.is_empty() {
+            summary.push(format!("NAS · {}", proposal.links.nas_path));
+        }
+        if !summary.is_empty() {
+            if !event.note.is_empty() {
+                event.note.push('\n');
+            }
+            event.note.push_str(&summary.join("　"));
         }
     }
     let document = encode(&proposal)?;

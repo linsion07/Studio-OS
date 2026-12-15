@@ -19,7 +19,7 @@ impl Services {
     pub fn new() -> reqwest::Result<Self> {
         Ok(Self {
             client: Client::builder()
-                .user_agent("Studio-OS/0.1.0")
+                .user_agent("Studio-OS/0.2.0")
                 .connect_timeout(Duration::from_secs(6))
                 .timeout(Duration::from_secs(18))
                 .redirect(reqwest::redirect::Policy::none())
@@ -405,7 +405,7 @@ async fn nas(
     secret: &str,
 ) -> Result<Value, String> {
     if settings["protocol"] != "webdav" {
-        return Err("此设备协议已预留，V0.1.0 提供 WebDAV 目录读取".into());
+        return Err("此设备协议已预留，V0.2.0 提供 WebDAV 目录读取".into());
     }
     WebDav {
         client,

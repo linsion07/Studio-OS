@@ -30,5 +30,5 @@ export type WorkspaceRecord = { [K in RecordKind]: { kind: K; id: string; data: 
 export const taskLabels = { todo: '待处理', doing: '进行中', done: '已完成' }
 export const projectLabels = { active: '进行中', paused: '待启动', archived: '已归档' }
 export const priorities = { high: '高优先级', normal: '普通', low: '低优先级' }
-export const assetCategories = ['代码仓库','UI 组件','动画库','3D 模型','Prompt','Skills','Agent','安装包','文档','媒体']
+export const assetCategories = ['代码仓库','UI 组件','动画库','3D 模型','Prompt','Skills','Agent','安装包','文档','媒体','实体资产']
 export const serviceLabels = { github: 'GitHub', ai: 'AI 大模型', nas: 'NAS 存储' }

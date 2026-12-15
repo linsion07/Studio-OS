@@ -17,7 +17,7 @@ async function apply(patch:Partial<Settings>){
 </script>
 <template>
  <div class="page">
-  <header class="page-header"><div><h1>系统设置</h1><p>管理工作空间、界面和服务连接。</p></div><span class="tag accent">V0.1.0 Foundation</span></header>
+  <header class="page-header"><div><h1>系统设置</h1><p>管理工作空间、界面和服务连接。</p></div><span class="tag accent">V0.2.0</span></header>
   <p v-if="error" class="error" role="alert">{{error}}</p>
   <section class="panel"><div class="panel-head"><h2 class="row"><Monitor :size="16"/> 外观与动效</h2></div>
    <div class="settings-row"><span class="detail-label"><b>主题</b><small>应用界面和图表同步切换</small></span><div class="seg" aria-label="主题"><button v-for="[key,label] in themes" :key="key" :aria-pressed="store.settings.theme===key" :disabled="busy" @click="apply({theme:key})">{{label}}</button></div></div>
@@ -32,6 +32,6 @@ async function apply(patch:Partial<Settings>){
    <RouterLink v-for="item in [{name:'github',label:'GitHub 连接'},{name:'ai',label:'AI 供应商'},{name:'nas',label:'NAS 设备'}]" :key="item.name" :to="{name:item.name}" class="settings-row"><b>{{item.label}}</b><ArrowRight :size="15"/></RouterLink>
    <div class="settings-row"><span class="detail-label"><b>凭据存储</b><small>Windows 凭据管理器 · 应用基于当前 Windows 用户运行</small></span></div>
   </section>
-  <section class="panel"><div class="panel-head"><h2 class="row"><Database :size="16"/> 数据与版本</h2></div><div class="settings-row"><span class="detail-label"><b>本地数据</b><small>SQLite 数据保存在 Windows 应用数据目录，独立于安装目录</small></span><span class="tag">SQLite</span></div><div class="settings-row"><b>应用版本</b><span class="tag">0.1.0</span></div></section>
+  <section class="panel"><div class="panel-head"><h2 class="row"><Database :size="16"/> 数据与版本</h2></div><div class="settings-row"><span class="detail-label"><b>本地数据</b><small>SQLite 数据保存在 Windows 应用数据目录，独立于安装目录</small></span><span class="tag">SQLite</span></div><div class="settings-row"><b>应用版本</b><span class="tag">0.2.0</span></div></section>
  </div>
 </template>

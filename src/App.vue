@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauri } from '@tauri-apps/api/core'
-import { Archive, Bell, Boxes, CheckSquare, ChevronRight, Command, Cpu, FolderKanban, GitBranch, HardDrive, LayoutDashboard, Maximize, Minimize, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2, Sparkles, Sun, Zap } from 'lucide-vue-next'
+import { Archive, Bell, Boxes, ClipboardCheck, CheckSquare, ChevronRight, Command, Cpu, FolderKanban, GitBranch, HardDrive, LayoutDashboard, Maximize, Minimize, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2, Sparkles, Sun, Zap } from 'lucide-vue-next'
 import Dialog from './ui/Dialog.vue'
 import { useWorkspace } from './store'
 
@@ -18,6 +18,7 @@ const sections = [
     {name:'projects',title:'项目中心',icon:FolderKanban},
     {name:'tasks',title:'待办事项',icon:CheckSquare},
     {name:'assets',title:'数字资产库',icon:Archive},
+    {name:'proposals',title:'协同提案与审批',icon:ClipboardCheck},
   ]},
   {title:'服务与研发',items:[
     {name:'github',title:'GitHub 开发中心',icon:GitBranch},
@@ -28,7 +29,7 @@ const sections = [
   ]},
 ]
 const pages=[...sections.flatMap(section=>section.items),{name:'settings',title:'系统设置',icon:Settings2}]
-const current=computed(()=>pages.find(p=>p.name===route.name))
+const current=computed(()=>route.name==='approvals'?{title:'老师审批'}:pages.find(p=>p.name===route.name))
 const matches=computed(()=>{
   const word=query.value.trim().toLowerCase()
   const items=[
@@ -80,14 +81,14 @@ onBeforeUnmount(()=>{ media.removeEventListener('change',syncTheme);window.remov
         <button class="button side-create" @click="addTask" title="新建任务" aria-label="新建任务"><Plus /><span>新建任务</span></button>
         <nav v-for="section in sections" :key="section.title" class="nav-section" :aria-label="section.title">
           <div class="nav-label">{{ section.title }}</div>
-          <RouterLink v-for="item in section.items" :key="item.name" :to="{name:item.name}" class="nav-link" :title="item.title" :aria-label="item.title">
+          <RouterLink v-for="item in section.items" :key="item.name" :to="{name:item.name}" class="nav-link" :class="{'router-link-exact-active':item.name==='proposals'&&route.name==='approvals'}" :title="item.title" :aria-label="item.title">
             <component :is="item.icon" /><span>{{ item.title }}</span><span v-if="item.name==='hardware'" class="nav-note">规划</span>
           </RouterLink>
         </nav>
       </div>
       <div class="side-bottom">
         <RouterLink :to="{name:'settings'}" class="nav-link" title="系统设置" aria-label="系统设置"><Settings2 /><span>系统设置</span></RouterLink>
-        <div class="workspace-identity"><span class="avatar">S</span><span><b>本地工作区</b><small>Studio OS v0.1.0</small></span></div>
+        <div class="workspace-identity"><span class="avatar">S</span><span><b>本地工作区</b><small>Studio OS v0.2.0</small></span></div>
       </div>
     </aside>
     <div class="workspace">

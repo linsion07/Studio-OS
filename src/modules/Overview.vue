@@ -93,6 +93,6 @@ const date=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'
         <Empty v-if="!pending.length" title="没有待办事项" detail="新任务将显示在此处。" />
       </section>
     </div>
-    <footer class="row dashboard-foot"><span>Studio OS · V0.1.0</span><span>{{store.settings.demo?'示例数据':'本地 SQLite 工作区'}}</span></footer>
+    <footer class="row dashboard-foot"><span>Studio OS · V0.2.0</span><span>{{store.settings.demo?'示例数据':'本地 SQLite 工作区'}}</span></footer>
   </div>
 </template>
