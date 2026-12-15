@@ -242,6 +242,10 @@ function save() {
     : { type: 'create', author: author.value, teacher: teacher.value, content: copy }
   void mutate(change)
 }
+function beginReply(item: ProposalEvent) {
+  reply.value = item
+  score.value = 0
+}
 function post() {
   if (score.value) void mutate({ type: 'rate', score: score.value, body: message.value })
   else void mutate({ type: 'comment', body: message.value, replyTo: reply.value?.version ?? null })
@@ -404,10 +408,7 @@ async function exportFile(format: ExportFormat) {
                 <button
                   v-if="canEdit && item.kind === 'comment'"
                   class="text-button"
-                  @click="
-                    reply = item
-                    score = 0
-                  "
+                  @click="beginReply(item)"
                 >
                   回复
                 </button>

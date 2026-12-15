@@ -27,6 +27,7 @@ let timer = 0
 async function load() {
   const key = ++request
   if (selected.value || newDraft.value || store.settings.demo) return
+  rows.value = []
   loading.value = true
   error.value = ''
   try {

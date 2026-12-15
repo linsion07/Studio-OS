@@ -43,6 +43,10 @@ const tasks = computed(() => store.tasks.filter((t) => t.projectId === links.val
 const assets = computed(() =>
   store.assets.filter((a) => a.projectId === links.value.projectId && a.category === '实体资产'),
 )
+function clearLinks() {
+  links.value.taskId = ''
+  links.value.assetId = ''
+}
 function apply() {
   const type = props.action
   switch (type) {
@@ -145,10 +149,7 @@ function apply() {
           <label class="field"
             >执行项目<select
               v-model="links.projectId"
-              @change="
-                links.taskId = ''
-                links.assetId = ''
-              "
+              @change="clearLinks"
             >
               <option value="">独立记录</option>
               <option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option>
