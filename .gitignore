@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+*.local
+.env*
+*.sqlite*
+*.db*
+*.log
+*.exe
+/test-results/
+/playwright-report/
+/src-tauri/gen/
