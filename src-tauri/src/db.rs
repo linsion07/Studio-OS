@@ -21,7 +21,14 @@ impl Database {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(4))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
-        db.execute_batch(include_str!("schema.sql"))?;
+        db.pragma_update(None, "foreign_keys", "ON")?;
+        let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version == 0 {
+            db.execute_batch(include_str!("schema.sql"))?;
+        }
+        if version <= 1 {
+            db.execute_batch(include_str!("proposals/schema.sql"))?;
+        }
         Ok(Self(Arc::new(Mutex::new(db))))
     }
 
