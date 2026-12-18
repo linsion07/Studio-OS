@@ -1,5 +1,5 @@
 use crate::db::{self, Database, Record};
-use reqwest::{Client, Method, Response, Url};
+use reqwest::{Client, Response, Url};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -19,7 +19,7 @@ impl Services {
     pub fn new() -> reqwest::Result<Self> {
         Ok(Self {
             client: Client::builder()
-                .user_agent("Studio-OS/0.2.0")
+                .user_agent("Studio-OS/0.4.0")
                 .connect_timeout(Duration::from_secs(6))
                 .timeout(Duration::from_secs(18))
                 .redirect(reqwest::redirect::Policy::none())
@@ -35,35 +35,20 @@ pub struct Configuration {
     id: String,
     kind: String,
     name: String,
+    #[serde(default)]
     url: String,
+    #[serde(default)]
     user: String,
+    #[serde(default)]
     model: String,
+    #[serde(default)]
     protocol: String,
+    #[serde(default)]
     project_id: String,
 }
 
 fn credential(id: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new("Studio OS", id).map_err(|_| "无法打开 Windows 凭据管理器".into())
-}
-
-fn base_url(raw: &str) -> Result<Url, String> {
-    let mut url = Url::parse(raw.trim()).map_err(|_| "请输入完整的服务地址")?;
-    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    if !(url.scheme() == "https" || (url.scheme() == "http" && local))
-        || url.host().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err("请使用 HTTPS，HTTP 仅支持本机地址。地址不能包含凭据、查询参数或片段".into());
-    }
-    if !url.path().ends_with('/') {
-        url.path_segments_mut()
-            .map_err(|_| "服务地址无效")?
-            .push("");
-    }
-    Ok(url)
 }
 
 #[tauri::command]
@@ -76,21 +61,13 @@ pub async fn save_connection(
     if config.id.len() > 100
         || config.id.is_empty()
         || config.name.trim().is_empty()
-        || !matches!(config.kind.as_str(), "github" | "ai" | "nas")
-        || (config.kind == "nas"
-            && !matches!(
-                config.protocol.as_str(),
-                "webdav" | "smb" | "sftp" | "vendor"
-            ))
+        || config.kind != "github"
     {
-        return Err("连接资料不完整".into());
-    }
-    if config.kind == "ai" || (config.kind == "nas" && config.protocol == "webdav") {
-        base_url(&config.url)?;
+        return Err("连接资料不完整，仅支持 GitHub 连接".into());
     }
     let id = config.id.clone();
     let data = json!({
-        "id": id, "kind": config.kind, "name": config.name, "url": config.url,
+        "id": id, "kind": "github", "name": config.name, "url": config.url,
         "user": config.user, "model": config.model, "protocol": config.protocol,
         "projectId": config.project_id
     });
@@ -196,6 +173,9 @@ pub async fn cancel_service(services: State<'_, Services>, id: String) -> Result
 
 async fn execute(db: &Database, client: &Client, request: &Request) -> Result<Value, String> {
     let settings = db::connection(db, request.connection_id.clone()).await?;
+    if settings["kind"].as_str() != Some("github") {
+        return Err("此连接不是 GitHub 服务，请在 GitHub 模块中重新配置".into());
+    }
     let id = request.connection_id.clone();
     let secret =
         tauri::async_runtime::spawn_blocking(move || match credential(&id)?.get_password() {
@@ -206,12 +186,7 @@ async fn execute(db: &Database, client: &Client, request: &Request) -> Result<Va
         .await
         .map_err(|_| "凭据读取已中断")??;
     let started = Instant::now();
-    let result = match settings["kind"].as_str() {
-        Some("github") => github(client, request, &secret).await?,
-        Some("ai") => models(client, &settings, &secret).await?,
-        Some("nas") => nas(client, request, &settings, &secret).await?,
-        _ => return Err("未知服务".into()),
-    };
+    let result = github(client, request, &secret).await?;
     Ok(json!({"data":result,"latency":started.elapsed().as_millis()}))
 }
 
@@ -220,6 +195,7 @@ async fn bytes(mut response: Response) -> Result<Vec<u8>, String> {
     if !status.is_success() {
         return Err(match status.as_u16() {
             401 | 403 => format!("服务拒绝访问（{}），请核对凭据和权限", status.as_u16()),
+            404 => "仓库或资源不存在，请核对仓库名称和权限".into(),
             429 => "服务限流，请稍后重试".into(),
             _ => format!("服务返回 HTTP {}", status.as_u16()),
         });
@@ -247,6 +223,19 @@ async fn response_json(builder: reqwest::RequestBuilder) -> Result<Value, String
     serde_json::from_slice(&body).map_err(|_| "服务返回了无法读取的 JSON".into())
 }
 
+fn repo_parts(repo: &str) -> Option<(&str, &str)> {
+    let (owner, name) = repo.split_once('/')?;
+    let valid = |value: &str| {
+        !value.is_empty()
+            && value != "."
+            && value != ".."
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    (valid(owner) && valid(name)).then_some((owner, name))
+}
+
 async fn github(client: &Client, request: &Request, secret: &str) -> Result<Value, String> {
     let mut url = Url::parse("https://api.github.com/").expect("static API URL");
     let mut segments = url.path_segments_mut().expect("hierarchical URL");
@@ -260,17 +249,7 @@ async fn github(client: &Client, request: &Request, secret: &str) -> Result<Valu
         }
         action @ ("commits" | "branches" | "issues" | "pulls" | "actions" | "releases") => {
             let repo = request.target.as_deref().ok_or("请选择仓库")?;
-            let (owner, name) = repo.split_once('/').ok_or("仓库格式应为 owner/repo")?;
-            let valid = |v: &str| {
-                !v.is_empty()
-                    && v != "."
-                    && v != ".."
-                    && v.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-            };
-            if !valid(owner) || !valid(name) {
-                return Err("仓库名无效".into());
-            }
+            let (owner, name) = repo_parts(repo).ok_or("仓库格式应为 owner/repo")?;
             segments.extend(["repos", owner, name, action]);
             if action == "actions" {
                 segments.push("runs");
@@ -298,157 +277,25 @@ async fn github(client: &Client, request: &Request, secret: &str) -> Result<Valu
     response_json(builder).await
 }
 
-async fn models(client: &Client, settings: &Value, secret: &str) -> Result<Value, String> {
-    let url = base_url(settings["url"].as_str().unwrap_or_default())?
-        .join("models")
-        .map_err(|_| "模型端点无效")?;
-    let mut builder = client.get(url);
-    if !secret.is_empty() {
-        builder = builder.bearer_auth(secret);
-    }
-    let result = response_json(builder).await?;
-    let data = result["data"]
-        .as_array()
-        .ok_or("供应商未返回 OpenAI 兼容模型列表")?;
-    Ok(json!(data
-        .iter()
-        .filter_map(|v| v["id"].as_str())
-        .take(5000)
-        .collect::<Vec<_>>()))
-}
-
-// Protocol boundary. Unsupported devices expose no simulated health or capacity.
-trait NasAdapter {
-    async fn list(&self, target: Option<&str>) -> Result<Value, String>;
-}
-
-struct WebDav<'a> {
-    client: &'a Client,
-    root: Url,
-    user: &'a str,
-    secret: &'a str,
-}
-
-impl NasAdapter for WebDav<'_> {
-    async fn list(&self, target: Option<&str>) -> Result<Value, String> {
-        let url = match target {
-            Some(path) => self.root.join(path).map_err(|_| "路径无效")?,
-            None => self.root.clone(),
-        };
-        if !self.contains(&url) {
-            return Err("路径不在此设备的根目录内".into());
-        }
-        let mut builder = self.client.request(Method::from_bytes(b"PROPFIND").unwrap(), url.clone())
-            .header("Depth","1").header("Content-Type","application/xml; charset=utf-8")
-            .body(r#"<?xml version="1.0"?><propfind xmlns="DAV:"><prop><resourcetype/><getcontentlength/><getlastmodified/><quota-used-bytes/><quota-available-bytes/></prop></propfind>"#);
-        if !self.user.is_empty() || !self.secret.is_empty() {
-            builder = builder.basic_auth(self.user, Some(self.secret));
-        }
-        let body = bytes(builder.send().await.map_err(network_error)?).await?;
-        let xml = std::str::from_utf8(&body).map_err(|_| "设备未返回 UTF-8 XML")?;
-        let doc = roxmltree::Document::parse(xml).map_err(|_| "无法读取设备目录")?;
-        let mut files = Vec::new();
-        let (mut used, mut available) = (None, None);
-        for item in doc
-            .descendants()
-            .filter(|node| node.has_tag_name(("DAV:", "response")))
-        {
-            let find = |name| {
-                item.descendants()
-                    .find(|node| node.has_tag_name(("DAV:", name)))
-                    .and_then(|node| node.text())
-            };
-            let Some(href) = find("href") else { continue };
-            let Ok(entry) = url.join(href) else { continue };
-            if !self.contains(&entry) {
-                continue;
-            }
-            if entry.path().trim_end_matches('/') == url.path().trim_end_matches('/') {
-                used = find("quota-used-bytes").and_then(|v| v.parse::<u64>().ok());
-                available = find("quota-available-bytes").and_then(|v| v.parse::<u64>().ok());
-                continue;
-            }
-            let folder = item
-                .descendants()
-                .any(|node| node.has_tag_name(("DAV:", "collection")));
-            let name = entry
-                .path()
-                .trim_end_matches('/')
-                .rsplit('/')
-                .next()
-                .unwrap_or("");
-            files.push(json!({"name":name,"path":entry.path(),"folder":folder,"size":find("getcontentlength").and_then(|v|v.parse::<u64>().ok()),"modified":find("getlastmodified")}));
-        }
-        Ok(
-            json!({"path":url.path(),"root":self.root.path(),"used":used,"available":available,"files":files}),
-        )
-    }
-}
-
-impl WebDav<'_> {
-    fn contains(&self, url: &Url) -> bool {
-        url.origin() == self.root.origin()
-            && url.path().starts_with(self.root.path())
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.query().is_none()
-            && url.fragment().is_none()
-            && !url.path().to_ascii_lowercase().contains("%2f")
-            && !url.path().to_ascii_lowercase().contains("%5c")
-    }
-}
-
-async fn nas(
-    client: &Client,
-    request: &Request,
-    settings: &Value,
-    secret: &str,
-) -> Result<Value, String> {
-    if settings["protocol"] != "webdav" {
-        return Err("此设备协议已预留，V0.2.0 提供 WebDAV 目录读取".into());
-    }
-    WebDav {
-        client,
-        root: base_url(settings["url"].as_str().unwrap_or_default())?,
-        user: settings["user"].as_str().unwrap_or_default(),
-        secret,
-    }
-    .list(request.target.as_deref())
-    .await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn only_accepts_clean_tls_or_loopback_endpoints() {
+    fn validates_repository_segments_without_path_tricks() {
+        assert_eq!(repo_parts("owner/repo").unwrap(), ("owner", "repo"));
         assert_eq!(
-            base_url("https://example.org/v1").unwrap().as_str(),
-            "https://example.org/v1/"
+            repo_parts("studio-os/ui_lib.js").unwrap(),
+            ("studio-os", "ui_lib.js")
         );
-        assert!(base_url("http://127.0.0.1:9000/v1").is_ok());
         for invalid in [
-            "http://example.org",
-            "file:///C:/",
-            "https://user:secret@example.org/",
-            "https://example.org/?key=secret",
+            "owner",
+            "owner/../x",
+            "owner/a b",
+            "/repo",
+            "owner/repo/extra",
         ] {
-            assert!(base_url(invalid).is_err());
-        }
-    }
-    #[test]
-    fn rejects_cross_host_and_relative_escape_in_webdav() {
-        let client = Client::new();
-        let root = base_url("https://example.org/dav/").unwrap();
-        let dav = WebDav {
-            client: &client,
-            root: root.clone(),
-            user: "",
-            secret: "",
-        };
-        assert!(dav.contains(&root.join("photos/").unwrap()));
-        for remote in ["../private", "https://another.org/dav/", "/dav/%2fsecret"] {
-            assert!(!dav.contains(&root.join(remote).unwrap()));
+            assert!(repo_parts(invalid).is_none(), "{invalid}");
         }
     }
 }

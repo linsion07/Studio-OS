@@ -10,3 +10,8 @@ target/
 /test-results/
 /playwright-report/
 /src-tauri/gen/
+server/data/
+server/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

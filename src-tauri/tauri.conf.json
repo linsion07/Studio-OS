@@ -1,9 +1,51 @@
 {
-  "$schema":"https://schema.tauri.app/config/2",
-  "productName":"Studio OS",
-  "version":"0.2.0",
-  "identifier":"com.linsion.studioos",
-  "build":{"beforeDevCommand":"npm run dev","devUrl":"http://127.0.0.1:1420","beforeBuildCommand":"npm run build","frontendDist":"../dist"},
-  "app":{"windows":[{"label":"main","title":"Studio OS","width":1440,"height":960,"minWidth":800,"minHeight":640}],"security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'"}},
-  "bundle":{"active":true,"targets":["nsis"],"icon":["icons/icon.png","icons/icon.ico"],"windows":{"webviewInstallMode":{"type":"embedBootstrapper"},"nsis":{"installMode":"currentUser","installerIcon":"icons/icon.ico","installerHooks":"installer-hooks.nsh","languages":["SimpChinese","English"]}}}
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Studio OS",
+  "version": "0.4.0",
+  "identifier": "com.linsion.studioos",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Studio OS",
+        "width": 1440,
+        "height": 960,
+        "minWidth": 800,
+        "minHeight": 640
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https: http://localhost:* http://127.0.0.1:*; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer-hooks.nsh",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ]
+      }
+    }
+  }
 }
