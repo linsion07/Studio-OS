@@ -88,11 +88,9 @@ const pdfPreview = shallowRef<{
 function blankContent(): Content {
   return {
     title: '',
-    background: '',
     purpose: '',
     necessity: '',
     selectionRationale: '',
-    expectedOutcome: '',
     budgetNote: '',
     notes: '',
     category: topicCategories[0],
@@ -660,10 +658,6 @@ function closePdfPreview() {
                 <input v-model="draft.title" maxlength="140" required placeholder="例如：春季工坊开发板与传感器补充采购" />
               </label>
               <label class="field wide">
-                背景
-                <textarea v-model="draft.background" rows="2" maxlength="4000" placeholder="说明当前情况与采购缘起。"></textarea>
-              </label>
-              <label class="field wide">
                 用途与目的
                 <textarea v-model="draft.purpose" rows="3" maxlength="3200" required placeholder="说明使用场景、采购目的和用途。"></textarea>
               </label>
@@ -680,11 +674,7 @@ function closePdfPreview() {
                   placeholder="说明选型、规格与备选商品对比后的选择依据。"
                 ></textarea>
               </label>
-              <label class="field">
-                预期成果
-                <textarea v-model="draft.expectedOutcome" rows="2" maxlength="3200" placeholder="采购完成后预期达成的成果。"></textarea>
-              </label>
-              <label class="field">
+              <label class="field wide">
                 预算说明
                 <textarea v-model="draft.budgetNote" rows="2" maxlength="1600" placeholder="价格来源、运费、税费或预算测算说明。"></textarea>
               </label>
@@ -744,10 +734,6 @@ function closePdfPreview() {
 
             <template v-if="section === 'details'">
               <div class="proposal-copy proposal-sections">
-                <template v-if="proposal.content.background.trim()">
-                  <h3>采购背景</h3>
-                  <p>{{ proposal.content.background }}</p>
-                </template>
                 <h3>用途与目的</h3>
                 <p>{{ proposal.content.purpose || '待补充' }}</p>
                 <template v-if="proposal.content.necessity.trim()">
@@ -757,10 +743,6 @@ function closePdfPreview() {
                 <template v-if="proposal.content.selectionRationale.trim()">
                   <h3>选材理由</h3>
                   <p>{{ proposal.content.selectionRationale }}</p>
-                </template>
-                <template v-if="proposal.content.expectedOutcome.trim()">
-                  <h3>预期成果</h3>
-                  <p>{{ proposal.content.expectedOutcome }}</p>
                 </template>
                 <template v-if="proposal.content.budgetNote.trim()">
                   <h3>预算说明</h3>
@@ -1126,11 +1108,9 @@ function closePdfPreview() {
       <div class="proposal-copy">
         <h2>{{ preview.content.title }}</h2>
         <small>分类：{{ preview.content.category || '未分类' }}<template v-if="preview.content.tags.length"> · 标签：{{ preview.content.tags.join('、') }}</template></small>
-        <template v-if="preview.content.background"><h3>采购背景</h3><p>{{ preview.content.background }}</p></template>
         <h3>用途与目的</h3><p>{{ preview.content.purpose }}</p>
         <template v-if="preview.content.necessity"><h3>必要性</h3><p>{{ preview.content.necessity }}</p></template>
         <template v-if="preview.content.selectionRationale"><h3>选材理由</h3><p>{{ preview.content.selectionRationale }}</p></template>
-        <template v-if="preview.content.expectedOutcome"><h3>预期成果</h3><p>{{ preview.content.expectedOutcome }}</p></template>
         <template v-if="preview.content.budgetNote"><h3>预算说明</h3><p>{{ preview.content.budgetNote }}</p></template>
         <b>预算 ¥{{ money(budget(preview.content)) }}</b>
         <div v-for="(m, i) in preview.content.materials" :key="m.id || i" class="proposal-comment">

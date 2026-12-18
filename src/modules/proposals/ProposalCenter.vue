@@ -152,9 +152,7 @@ const teachers = ref<SharedUser[]>([])
 const teachersLoading = ref(false)
 const form = reactive({
   title: '',
-  background: '',
   purpose: '',
-  expectedOutcome: '',
   necessity: '',
   category: topicCategories[0],
   tags: '',
@@ -247,11 +245,9 @@ async function createTopic() {
   }
   const content: Content = {
     title,
-    background: form.background.trim(),
     purpose,
     necessity: form.necessity.trim(),
     selectionRationale: '',
-    expectedOutcome: form.expectedOutcome.trim(),
     budgetNote: '',
     notes: '',
     category: form.category,
@@ -424,7 +420,7 @@ applyRoute()
           :detail="
             query
               ? '请尝试其他标题、编号、成员、分类或标签。'
-              : '新建话题后记录背景、用途与预期成果，可邀请一名同学协作选材预算，再提交正式申报。'
+              : '新建话题后记录用途与目的、必要性，可邀请一名同学协作选材预算，再提交正式申报。'
           "
         >
           <button v-if="!query" class="button primary" @click="openCreate"><Plus />新建采购话题</button>
@@ -442,20 +438,12 @@ applyRoute()
             <input v-model="form.title" maxlength="140" required autofocus placeholder="例如：春季工坊开发板与传感器补充采购" />
           </label>
           <label class="field wide">
-            背景
-            <textarea v-model="form.background" rows="2" maxlength="4000" placeholder="说明当前情况与采购缘起。"></textarea>
-          </label>
-          <label class="field wide">
             用途与目的
             <textarea v-model="form.purpose" rows="2" maxlength="3200" required placeholder="说明采购物品的使用场景和目的。"></textarea>
           </label>
-          <label class="field">
-            预期成果
-            <input v-model="form.expectedOutcome" maxlength="600" placeholder="例如：完成 20 套工坊教学套件" />
-          </label>
-          <label class="field">
+          <label class="field wide">
             必要性
-            <input v-model="form.necessity" maxlength="600" placeholder="现有条件为何无法满足（选填）" />
+            <textarea v-model="form.necessity" rows="2" maxlength="3200" placeholder="现有条件为何无法满足（选填）"></textarea>
           </label>
           <label class="field">
             分类

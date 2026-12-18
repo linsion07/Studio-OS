@@ -31,11 +31,9 @@ export interface Material {
 
 export interface Content {
   title: string
-  background: string
   purpose: string
   necessity: string
   selectionRationale: string
-  expectedOutcome: string
   budgetNote: string
   notes: string
   category: string
@@ -182,11 +180,9 @@ export function normalizeContent(raw: Partial<Content> | undefined | null): Cont
   const materials = Array.isArray(content.materials) ? content.materials : []
   return {
     title: content.title ?? '',
-    background: content.background ?? '',
     purpose: content.purpose ?? '',
     necessity: content.necessity ?? '',
     selectionRationale: content.selectionRationale ?? '',
-    expectedOutcome: content.expectedOutcome ?? '',
     budgetNote: content.budgetNote ?? '',
     notes: content.notes ?? '',
     category: content.category ?? '',

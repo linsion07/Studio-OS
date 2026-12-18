@@ -58,11 +58,9 @@ interface Application {
   author: string
   partner: string
   teacher: string
-  background: string
   purpose: string
   necessity: string
   selectionRationale: string
-  expectedOutcome: string
   budgetNote: string
   notes: string
   rows: Row[]
@@ -205,11 +203,9 @@ function application(context: ExportContext, options: ExportOptions): Applicatio
     author: locked.author || '—',
     partner,
     teacher: locked.teacher || '—',
-    background: content.background,
     purpose: content.purpose,
     necessity: content.necessity,
     selectionRationale: content.selectionRationale,
-    expectedOutcome: content.expectedOutcome,
     budgetNote: content.budgetNote,
     notes: content.notes,
     rows,
@@ -339,15 +335,14 @@ async function word(data: Application): Promise<Uint8Array> {
     p(`申请人：${data.author}${data.partner ? '　协作者：' + data.partner : ''}　负责人老师：${data.teacher}`),
   )
   const sections: [string, string][] = [
-    ['一、采购背景', data.background],
-    ['二、采购目的与用途', data.purpose],
-    ['三、采购必要性', data.necessity],
-    ['四、选材理由与预期成果', [data.selectionRationale, data.expectedOutcome ? '预期成果：' + data.expectedOutcome : ''].filter(Boolean).join('\n')],
+    ['一、采购目的与用途', data.purpose],
+    ['二、采购必要性', data.necessity],
+    ['三、选材理由', data.selectionRationale],
   ]
   for (const [title, body] of sections) {
     children.push(heading(title), p(body || '（未填写）'))
   }
-  children.push(heading('五、材料明细与预算'))
+  children.push(heading('四、材料明细与预算'))
   if (data.rows.length) {
     children.push(
       table(
@@ -390,8 +385,8 @@ async function word(data: Application): Promise<Uint8Array> {
     p(`人民币大写：${data.totalUpper}`, 23, true),
   )
   if (data.budgetNote) children.push(p(`预算说明：${data.budgetNote}`))
-  if (data.notes) children.push(heading('六、其他说明'), p(data.notes))
-  children.push(heading('七、学校审批结果与签字'))
+  if (data.notes) children.push(heading('五、其他说明'), p(data.notes))
+  children.push(heading('六、学校审批结果与签字'))
   children.push(
     p(
       data.testMark
@@ -404,7 +399,7 @@ async function word(data: Application): Promise<Uint8Array> {
   children.push(
     p('申请人签字：________________　　负责人老师签字：________________　　学校主管部门签字（盖章）：________________', 21, false, 260),
     p('日期：________ 年 ____ 月 ____ 日', 21),
-    heading('八、附件及商品链接清单'),
+    heading('七、附件及商品链接清单'),
   )
   if (data.links.length) {
     data.links.forEach((link, index) => children.push(p(`${index + 1}. ${link.label}\n${link.url}`, 19)))
@@ -779,24 +774,16 @@ async function pdf(data: Application, options: ExportOptions): Promise<ExportRes
 
   drawLetterHead()
 
-  // 一、背景 / 二、目的 / 三、必要性 / 四、选材理由与预期成果
-  sectionTitle(0, '采购背景')
-  paragraph(data.background.trim() || '（未填写）', { after: compact ? 2 : 5 })
-  sectionTitle(1, '采购目的与用途')
+  // 一、目的 / 二、必要性 / 三、选材理由
+  sectionTitle(0, '采购目的与用途')
   paragraph(data.purpose.trim() || '（未填写）', { after: compact ? 2 : 5 })
-  sectionTitle(2, '采购必要性')
+  sectionTitle(1, '采购必要性')
   paragraph(data.necessity.trim() || '（未填写）', { after: compact ? 2 : 5 })
-  sectionTitle(3, '选材理由与预期成果')
-  const selection = [
-    data.selectionRationale.trim() ? '选材理由：' + data.selectionRationale.trim() : '',
-    data.expectedOutcome.trim() ? '预期成果：' + data.expectedOutcome.trim() : '',
-  ]
-    .filter(Boolean)
-    .join('\n')
-  paragraph(selection || '（未填写）', { after: compact ? 2 : 5 })
+  sectionTitle(2, '选材理由')
+  paragraph(data.selectionRationale.trim() || '（未填写）', { after: compact ? 2 : 5 })
 
-  // 五、材料明细与预算
-  sectionTitle(4, '材料明细与预算')
+  // 四、材料明细与预算
+  sectionTitle(3, '材料明细与预算')
   if (data.rows.length) {
     table(
       {
@@ -865,12 +852,12 @@ async function pdf(data: Application, options: ExportOptions): Promise<ExportRes
   })
 
   if (data.notes.trim()) {
-    sectionTitle(5, '其他说明')
+    sectionTitle(4, '其他说明')
     paragraph(data.notes.trim(), { after: compact ? 2 : 5 })
   }
 
   // 学校审批结果与签字
-  sectionTitle(6, '学校审批结果与签字')
+  sectionTitle(5, '学校审批结果与签字')
   paragraph(
     data.testMark
       ? '（测试用途样例，无真实学校审批记录；正式申报锁定后生成同类文件。）'
@@ -902,7 +889,7 @@ async function pdf(data: Application, options: ExportOptions): Promise<ExportRes
   }
 
   // 附件及商品链接
-  sectionTitle(7, '附件及商品链接清单')
+  sectionTitle(6, '附件及商品链接清单')
   if (data.links.length) {
     data.links.forEach((link, index) => {
       ensure(compact ? 44 : 52)

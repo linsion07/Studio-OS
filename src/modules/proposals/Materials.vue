@@ -47,11 +47,9 @@ const altTotal = computed(() => alternativesTotal({ ...emptyContent(), materials
 function emptyContent(): Content {
   return {
     title: '',
-    background: '',
     purpose: '',
     necessity: '',
     selectionRationale: '',
-    expectedOutcome: '',
     budgetNote: '',
     notes: '',
     category: '',
