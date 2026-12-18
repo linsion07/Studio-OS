@@ -45,6 +45,10 @@ pub struct Invite {
 #[serde(rename_all = "camelCase")]
 pub struct Material {
     #[serde(default)]
+    pub brand: String,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
     pub id: String,
     pub name: String,
     pub specification: String,
@@ -69,11 +73,13 @@ impl Material {
 
     fn validate(&self) -> Result<(), &'static str> {
         text(&self.id, 60, false)?;
-        text(&self.name, 140, true)?;
+        text(&self.brand, 80, false)?;
+        text(&self.reason, 500, false)?;
+        text(&self.name, 140, false)?;
         text(&self.specification, 300, false)?;
         text(&self.model, 160, false)?;
         text(&self.purchase_channel, 20, false)?;
-        text(&self.unit, 16, true)?;
+        text(&self.unit, 16, false)?;
         if !(1..=10_000_000).contains(&self.quantity_milli) || self.price_cents > 100_000_000 {
             return Err("请核对材料数量和单价");
         }
@@ -211,6 +217,32 @@ impl Content {
         Ok(())
     }
 
+    fn check_plan(&self) -> Result<(), &'static str> {
+        let mut seen = HashSet::new();
+        for m in self.materials.iter().filter(|m| !m.alternative) {
+            if m.name.trim().is_empty()
+                || m.unit.trim().is_empty()
+                || m.price_cents == 0
+                || m.subtotal() == 0
+                || (m.specification.trim().is_empty() && m.model.trim().is_empty())
+                || (m.purchase_channel.trim().is_empty() && m.url.is_empty())
+            {
+                return Err("请补齐已选材料的名称、单位、金额、规格和来源");
+            }
+            if !seen.insert((
+                m.name.trim(),
+                m.brand.trim(),
+                m.specification.trim(),
+                m.model.trim(),
+            )) {
+                return Err("请合并重复商品");
+            }
+        }
+        if seen.is_empty() || self.purpose.trim().is_empty() {
+            return Err("请填写用途并选择材料");
+        }
+        Ok(())
+    }
     pub fn budget_cents(&self) -> u64 {
         self.materials
             .iter()
@@ -331,6 +363,9 @@ pub enum Change {
         score: u8,
         body: String,
     },
+    Withdraw,
+    Reopen,
+    Issue,
     Confirm,
     Submit,
     RecordSchool {
@@ -440,7 +475,7 @@ impl Proposal {
             return Err("话题不存在");
         };
         text(&author, 50, true)?;
-        text(&teacher, 50, true)?;
+        text(&teacher, 50, false)?;
         if author.trim() == teacher.trim() {
             return Err("发起人与负责人老师需要分别登记");
         }
@@ -597,7 +632,10 @@ impl Proposal {
                 };
                 "favorited"
             }
-            Change::ArchiveTopic if self.editable() && role == Role::Initiator => {
+            Change::ArchiveTopic
+                if (self.editable() || self.status == Status::Submitted)
+                    && role == Role::Initiator =>
+            {
                 self.status = Status::Archived;
                 note = "归档采购话题".into();
                 "topicArchived"
@@ -664,7 +702,25 @@ impl Proposal {
                 score = Some(rating);
                 "rating"
             }
+            Change::Withdraw if self.editable() && self.member(role) => {
+                match role {
+                    Role::Initiator if self.author_confirmed => self.author_confirmed = false,
+                    Role::Partner if self.partner_confirmed => self.partner_confirmed = false,
+                    _ => return Err("尚未确认"),
+                }
+                "withdrawn"
+            }
+            Change::Reopen if self.status == Status::Submitted && role == Role::Initiator => {
+                self.status = Status::Draft;
+                self.revision += 1;
+                self.submitted_revision = None;
+                self.clear_confirmation();
+                "reopened"
+            }
             Change::Confirm if self.editable() && self.member(role) => {
+                if self.teacher.is_empty() {
+                    self.content.check_plan()?;
+                }
                 if self.content.purpose.trim().is_empty() {
                     return Err("请先填写采购用途和目的");
                 }
@@ -682,7 +738,13 @@ impl Proposal {
                 }
                 "confirmed"
             }
-            Change::Submit if self.editable() && role == Role::Initiator => {
+            action @ (Change::Submit | Change::Issue)
+                if self.editable() && role == Role::Initiator =>
+            {
+                let issue = matches!(action, Change::Issue);
+                if issue || self.teacher.is_empty() {
+                    self.content.check_plan()?;
+                }
                 if !self.author_confirmed
                     || (self.accepted_partner() && !self.partner_confirmed)
                     || self
@@ -694,7 +756,11 @@ impl Proposal {
                 }
                 self.submitted_revision = Some(self.revision);
                 self.status = Status::Submitted;
-                "submitted"
+                if issue {
+                    "issued"
+                } else {
+                    "submitted"
+                }
             }
             Change::RecordSchool {
                 result,
@@ -964,6 +1030,8 @@ mod tests {
     fn money_rounds_to_cents_and_excludes_alternatives() {
         let mut c = content();
         c.materials.push(Material {
+            brand: String::new(),
+            reason: String::new(),
             id: "a".into(),
             name: "板材".into(),
             specification: "18mm".into(),
@@ -1011,6 +1079,8 @@ mod tests {
     fn acceptance_requires_every_adopted_material() {
         let mut c = content();
         c.materials.push(Material {
+            brand: String::new(),
+            reason: String::new(),
             id: "a".into(),
             name: "开发板".into(),
             specification: "ESP32".into(),

@@ -961,3 +961,33 @@ def test_list_filters_sync_and_notifications(client):
     )
     assert options.status_code == 200
     assert "authorization" in options.headers.get("access-control-allow-headers", "").lower()
+
+def test_paper_handoff(client):
+    _, a = register(client, "owner")
+    partner, b = register(client, "student")
+    tid = "t-" + uuid.uuid4().hex
+    v = 0
+    def act(kind, token=a, expect=200, **fields):
+        nonlocal v
+        result = mutate(client, token, tid, v, {"type": kind, **fields}, expect)
+        if expect == 200:
+            v += 1
+            return result.json()["proposal"]
+    act("create", content={"title": "板材"})
+    act("confirm", expect=400)
+    plan = content(materials=[material(brand="示例",reason="合适",purchaseChannel="示例商城")])
+    act("save", content=plan)
+    act("invite",accountId=partner["id"])
+    act("respondInvite",b,accept=True)
+    act("confirm")
+    act("issue",expect=400)
+    act("confirm",b)
+    act("withdraw",b)
+    act("issue",expect=400)
+    act("confirm",b)
+    rev = act("issue")["revision"]
+    act("reopen", b, 403)
+    assert not act("reopen")["authorConfirmed"]
+    act("save",b,content=content(materials=[material(purchaseChannel="官网")]))
+    old = client.get(f"/api/topics/{tid}/export-context?revision={rev}",headers=auth(a)).json()
+    assert old["locked"]["content"]["materials"][0]["brand"] == "示例"

@@ -92,6 +92,7 @@ def normalize_content(raw: object) -> dict:
             {
                 "id": _field_str(item, "id"),
                 "name": _field_str(item, "name"),
+                "brand": _field_str(item,"brand"), "reason": _field_str(item,"reason"),
                 "specification": _field_str(item, "specification"),
                 "model": _field_str(item, "model"),
                 "unit": _field_str(item, "unit"),
@@ -175,11 +176,13 @@ def _validate_image(image: str) -> None:
 
 def _validate_material(material: dict) -> None:
     text(material["id"], 60, False)
-    text(material["name"], 140, True)
+    text(material["brand"],80)
+    text(material["reason"],500)
+    text(material["name"], 140)
     text(material["specification"], 300, False)
     text(material["model"], 160, False)
     text(material["purchaseChannel"], 20, False)
-    text(material["unit"], 16, True)
+    text(material["unit"], 16)
     quantity = material["quantityMilli"]
     price = material["priceCents"]
     if not (1 <= quantity <= 10_000_000) or not (0 <= price <= 100_000_000):
@@ -319,7 +322,7 @@ def create_proposal(
     author = _field_str(change, "author")
     teacher = _field_str(change, "teacher")
     text(author, 50, True)
-    text(teacher, 50, True)
+    text(teacher, 50)
     if author.strip() == teacher.strip():
         raise DomainError("发起人与负责人老师需要分别登记")
     content = normalize_content(change.get("content"))
@@ -516,7 +519,7 @@ def advance(proposal: dict, role: str, change: object, now: int) -> dict:
     elif change_type == "archiveTopic":
         if role != "initiator":
             raise DomainError(denied, 403)
-        if not editable(proposal):
+        if not editable(proposal) and proposal["status"]!="submitted":
             raise DomainError(denied)
         proposal["status"] = "archived"
         note = "归档采购话题"
@@ -586,7 +589,21 @@ def advance(proposal: dict, role: str, change: object, now: int) -> dict:
         note = body.strip()
         score = rating
         kind = "rating"
+    elif change_type == "withdraw":
+        key = "authorConfirmed" if role=="initiator" else "partnerConfirmed"
+        if not member or not editable(proposal) or not proposal[key]:
+            raise DomainError(denied,403)
+        proposal[key]=False
+        kind="withdrawn"
+    elif change_type == "reopen":
+        if role!="initiator" or proposal["status"]!="submitted":
+            raise DomainError(denied,403)
+        proposal.update(status="draft",revision=proposal["revision"]+1,submittedRevision=None)
+        clear_confirmation(proposal)
+        kind="reopened"
     elif change_type == "confirm":
+        if not proposal["teacher"]:
+            check_plan(proposal["content"])
         if not member:
             raise DomainError(denied, 403)
         if not editable(proposal):
@@ -607,7 +624,9 @@ def advance(proposal: dict, role: str, change: object, now: int) -> dict:
         else:
             raise DomainError(denied, 403)
         kind = "confirmed"
-    elif change_type == "submit":
+    elif change_type in ("submit","issue"):
+        if change_type=="issue" or not proposal["teacher"]:
+            check_plan(proposal["content"])
         if role != "initiator":
             raise DomainError(denied, 403)
         if not editable(proposal):
@@ -621,7 +640,7 @@ def advance(proposal: dict, role: str, change: object, now: int) -> dict:
             raise DomainError("请完成当前版本所需的确认")
         proposal["submittedRevision"] = proposal["revision"]
         proposal["status"] = "submitted"
-        kind = "submitted"
+        kind = "issued" if change_type=="issue" else "submitted"
     elif change_type == "recordSchool":
         if role not in ("initiator", "teacher"):
             raise DomainError(denied, 403)
@@ -727,3 +746,17 @@ def advance(proposal: dict, role: str, change: object, now: int) -> dict:
         reference=reference,
         decision_date=decision_date,
     )
+
+def check_plan(content):
+    seen=set()
+    for m in content["materials"]:
+        if m["alternative"]:
+            continue
+        key=tuple(m.get(k,"").strip() for k in ("name","brand","specification","model"))
+        if not key[0] or not m["unit"].strip() or not subtotal(m) or not any(key[2:]) or not (m["purchaseChannel"].strip() or m["url"]):
+            raise DomainError("请补齐材料信息")
+        if key in seen:
+            raise DomainError("请合并重复商品")
+        seen.add(key)
+    if not seen or not content["purpose"].strip():
+        raise DomainError("请填写用途并选择材料")

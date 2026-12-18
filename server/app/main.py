@@ -445,7 +445,7 @@ def _persist_topic(
             "INSERT OR REPLACE INTO topic_revisions(topic_id, revision, document) VALUES(?,?,?)",
             (proposal["id"], proposal["revision"], _dumps(proposal["content"])),
         )
-    if event["kind"] == "submitted":
+    if event["kind"] in ("submitted","issued"):
         conn.execute(
             "INSERT OR REPLACE INTO topic_submissions(topic_id, revision, document) VALUES(?,?,?)",
             (proposal["id"], proposal["revision"], document),
@@ -760,14 +760,16 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 if user["role"] != "member":
                     raise DomainError("只有普通成员可以创建采购话题", 403)
                 teacher_id = change.get("teacherId")
-                if not isinstance(teacher_id, str) or not teacher_id.strip():
-                    raise DomainError("请选择有效的负责人老师")
-                teacher_row = conn.execute(
-                    "SELECT id, display_name, role FROM users WHERE id=?",
-                    (teacher_id.strip(),),
-                ).fetchone()
-                if teacher_row is None or teacher_row["role"] != "teacher":
-                    raise DomainError("请选择有效的负责人老师")
+                teacher_row = {"id":"","display_name":""}
+                if teacher_id is not None:
+                    if not isinstance(teacher_id, str) or not teacher_id.strip():
+                        raise DomainError("请选择有效的负责人老师")
+                    teacher_row = conn.execute(
+                        "SELECT id, display_name, role FROM users WHERE id=?",
+                        (teacher_id.strip(),),
+                    ).fetchone()
+                    if teacher_row is None or teacher_row["role"] != "teacher":
+                        raise DomainError("请选择有效的负责人老师")
                 create_change = {
                     "type": "create",
                     "author": user["displayName"],
@@ -827,7 +829,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/topics/{topic_id}/export-context")
     def export_context(
         topic_id: str,
-        draft: bool = False,
+        draft: bool = False, revision: int | None = None,
         user: dict = Depends(current_user),
     ) -> dict:
         with db.read() as conn:
@@ -841,7 +843,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 raise DomainError("当前账号不是该话题成员，不能导出文件", 403)
             if draft:
                 return {"locked": proposal, "approval": None, "draft": True}
-            revision = proposal.get("submittedRevision")
+            revision = revision or proposal.get("submittedRevision")
             if revision is None:
                 raise DomainError("当前版本尚未提交锁定，无法导出正式文件")
             submission = conn.execute(

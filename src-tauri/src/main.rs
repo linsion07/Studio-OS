@@ -21,6 +21,8 @@ fn main() {
             db::save_record,
             db::delete_record,
             adapters::save_connection,
+            adapters::recognition::model_profile,
+            adapters::recognition::recognize,
             adapters::query_service,
             adapters::cancel_service,
             proposals::proposal_list,

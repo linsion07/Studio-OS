@@ -789,7 +789,7 @@ fn mutate(
             params![proposal.id, proposal.revision, encode(&proposal.content)?],
         )?;
     }
-    if event.kind == "submitted" {
+    if matches!(event.kind.as_str(), "submitted" | "issued") {
         tx.execute(
             "INSERT INTO proposal_submissions VALUES(?1,?2,?3)",
             params![proposal.id, proposal.revision, document],
@@ -822,10 +822,11 @@ pub struct ExportContext {
     pub draft: bool,
 }
 
-fn export_context(
+fn export_revision(
     db: &Connection,
     id: &str,
     draft: bool,
+    requested: Option<u32>,
 ) -> rusqlite::Result<Result<ExportContext, &'static str>> {
     let Some(proposal) = load(db, id)? else {
         return Ok(Err("话题不存在"));
@@ -837,7 +838,7 @@ fn export_context(
             draft: true,
         }));
     }
-    let Some(revision) = proposal.submitted_revision else {
+    let Some(revision) = requested.or(proposal.submitted_revision) else {
         return Ok(Err("当前版本尚未提交锁定，无法导出正式文件"));
     };
     let locked: Option<Proposal> = db
@@ -862,8 +863,9 @@ pub async fn proposal_export_context(
     db: State<'_, Database>,
     id: String,
     draft: Option<bool>,
+    revision: Option<u32>,
 ) -> Result<ExportContext, String> {
-    db.run(move |db| export_context(db, &id, draft.unwrap_or(false)))
+    db.run(move |db| export_revision(db, &id, draft.unwrap_or(false), revision))
         .await?
         .map_err(str::to_string)
 }
@@ -1061,13 +1063,19 @@ mod tests {
         )
         .unwrap();
         apply(&mut conn, 1, Role::Initiator, Change::Confirm).unwrap();
-        let draft = export_context(&conn, "export", true).unwrap().unwrap();
+        let draft = export_revision(&conn, "export", true, None)
+            .unwrap()
+            .unwrap();
         assert!(draft.draft);
         assert_eq!(draft.locked.revision, 1);
         assert!(draft.approval.is_none());
-        assert!(export_context(&conn, "export", false).unwrap().is_err());
+        assert!(export_revision(&conn, "export", false, None)
+            .unwrap()
+            .is_err());
         apply(&mut conn, 2, Role::Initiator, Change::Submit).unwrap();
-        let formal = export_context(&conn, "export", false).unwrap().unwrap();
+        let formal = export_revision(&conn, "export", false, None)
+            .unwrap()
+            .unwrap();
         assert!(!formal.draft);
         assert_eq!(formal.locked.revision, 1);
         assert!(formal.approval.is_none());
@@ -1088,6 +1096,8 @@ mod tests {
         let mut conn = setup();
         let mut c = content();
         c.materials.push(model::Material {
+            brand: String::new(),
+            reason: String::new(),
             id: "m0".into(),
             name: "ESP32 开发板".into(),
             specification: "双核 WiFi".into(),
@@ -1102,6 +1112,8 @@ mod tests {
             alternative: false,
         });
         c.materials.push(model::Material {
+            brand: String::new(),
+            reason: String::new(),
             id: "m1".into(),
             name: "焊锡丝".into(),
             specification: "0.8mm".into(),
