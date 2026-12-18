@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +20,7 @@ pub enum Status {
     SchoolApproved,
     SchoolRejected,
     Executing,
+    Accepted,
     Archived,
 }
 
@@ -33,6 +35,8 @@ pub enum InviteStatus {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Invite {
+    #[serde(default)]
+    pub account_id: String,
     pub name: String,
     pub status: InviteStatus,
 }
@@ -40,13 +44,19 @@ pub struct Invite {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Material {
+    #[serde(default)]
+    pub id: String,
     pub name: String,
     pub specification: String,
+    #[serde(default)]
+    pub model: String,
     pub unit: String,
     pub quantity_milli: u64,
     pub price_cents: u64,
     pub url: String,
     pub image: String,
+    #[serde(default)]
+    pub alternative_to: String,
     pub alternative: bool,
 }
 
@@ -56,8 +66,10 @@ impl Material {
     }
 
     fn validate(&self) -> Result<(), &'static str> {
+        text(&self.id, 60, false)?;
         text(&self.name, 140, true)?;
         text(&self.specification, 300, false)?;
+        text(&self.model, 160, false)?;
         text(&self.unit, 16, true)?;
         if !(1..=10_000_000).contains(&self.quantity_milli) || self.price_cents > 100_000_000 {
             return Err("请核对材料数量和单价");
@@ -90,25 +102,108 @@ impl Material {
 #[serde(rename_all = "camelCase")]
 pub struct Content {
     pub title: String,
+    #[serde(default)]
+    pub background: String,
     pub purpose: String,
+    #[serde(default)]
+    pub necessity: String,
+    #[serde(default)]
+    pub selection_rationale: String,
+    #[serde(default)]
+    pub expected_outcome: String,
+    #[serde(default)]
+    pub budget_note: String,
+    #[serde(default)]
     pub notes: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub favorite: bool,
+    #[serde(default)]
     pub project_id: String,
     pub materials: Vec<Material>,
 }
 
 impl Content {
+    pub fn normalize(&mut self) {
+        self.tags = self
+            .tags
+            .iter()
+            .map(|tag| tag.trim().to_string())
+            .filter(|tag| !tag.is_empty())
+            .fold(Vec::new(), |mut tags, tag| {
+                if !tags.contains(&tag) && tags.len() < 20 {
+                    tags.push(tag);
+                }
+                tags
+            });
+        let mut seen = HashSet::new();
+        for (index, material) in self.materials.iter_mut().enumerate() {
+            if material.id.trim().is_empty() {
+                material.id = format!("m{index}");
+            }
+            let base = material.id.trim().to_string();
+            let mut candidate = base.clone();
+            let mut suffix = 1;
+            while seen.contains(&candidate) {
+                candidate = format!("{base}-{index}-{suffix}");
+                suffix += 1;
+            }
+            material.id = candidate.clone();
+            seen.insert(candidate);
+        }
+        let primary: HashSet<String> = self
+            .materials
+            .iter()
+            .filter(|m| !m.alternative)
+            .map(|m| m.id.clone())
+            .collect();
+        for material in &mut self.materials {
+            if material.alternative {
+                if !primary.contains(&material.alternative_to) {
+                    material.alternative_to.clear();
+                }
+            } else {
+                material.alternative_to.clear();
+            }
+        }
+    }
+
     fn validate(&self) -> Result<(), &'static str> {
         text(&self.title, 140, true)?;
+        text(&self.background, 4000, false)?;
         text(&self.purpose, 3200, false)?;
+        text(&self.necessity, 3200, false)?;
+        text(&self.selection_rationale, 3200, false)?;
+        text(&self.expected_outcome, 3200, false)?;
+        text(&self.budget_note, 1600, false)?;
         text(&self.notes, 1800, false)?;
+        text(&self.category, 40, false)?;
         text(&self.project_id, 100, false)?;
-        if self.materials.len() > 40
+        if self.tags.len() > 20 || self.tags.iter().any(|tag| text(tag, 24, true).is_err()) {
+            return Err("标签最多 20 个，每个不超过 24 个字符");
+        }
+        if self.materials.len() > 60
             || self.materials.iter().map(|m| m.image.len()).sum::<usize>() > 3_000_000
         {
-            return Err("每份提案最多 40 项材料，图片合计最多约 2 MB");
+            return Err("每个话题最多 60 项材料，图片合计最多约 2 MB");
         }
+        let primary: HashSet<&str> = self
+            .materials
+            .iter()
+            .filter(|m| !m.alternative)
+            .map(|m| m.id.as_str())
+            .collect();
         for material in &self.materials {
             material.validate()?;
+            if material.alternative
+                && !material.alternative_to.is_empty()
+                && !primary.contains(material.alternative_to.as_str())
+            {
+                return Err("备选商品需要关联一项采用材料");
+            }
         }
         Ok(())
     }
@@ -120,37 +215,86 @@ impl Content {
             .map(Material::subtotal)
             .sum()
     }
+
+    pub fn alternatives_cents(&self) -> u64 {
+        self.materials
+            .iter()
+            .filter(|m| m.alternative)
+            .map(Material::subtotal)
+            .sum()
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Links {
+    #[serde(default)]
     pub project_id: String,
+    #[serde(default)]
     pub task_id: String,
+    #[serde(default)]
     pub asset_id: String,
+    #[serde(default)]
     pub nas_path: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboundRecord {
+    pub asset_id: String,
+    pub name: String,
+    pub material_index: u32,
+    pub mode: String,
+    pub quantity_milli: u64,
+    pub unit: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboundItem {
+    pub material_index: u32,
+    pub mode: String,
+    #[serde(default)]
+    pub asset_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub location: String,
+    #[serde(default)]
+    pub quantity_milli: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Proposal {
     pub id: String,
+    #[serde(default)]
+    pub application_no: String,
     pub status: Status,
     pub version: u32,
     pub revision: u32,
     pub author: String,
+    #[serde(default)]
+    pub author_id: String,
     pub teacher: String,
+    #[serde(default)]
+    pub teacher_id: String,
     pub partner: Option<Invite>,
     pub author_confirmed: bool,
     pub partner_confirmed: bool,
     pub submitted_revision: Option<u32>,
     pub content: Content,
+    #[serde(default)]
     pub links: Links,
+    #[serde(default)]
+    pub inbound_assets: Vec<InboundRecord>,
     pub created_at: u64,
     pub updated_at: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(
     rename_all = "camelCase",
     rename_all_fields = "camelCase",
@@ -165,6 +309,10 @@ pub enum Change {
     Save {
         content: Content,
     },
+    Favorite {
+        favorite: bool,
+    },
+    ArchiveTopic,
     Invite {
         name: String,
     },
@@ -196,12 +344,17 @@ pub enum Change {
         links: Links,
     },
     Start,
+    Accept {
+        note: String,
+        #[serde(default)]
+        items: Vec<InboundItem>,
+    },
     Archive {
         note: String,
     },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReviewDecision {
     Approve,
@@ -209,7 +362,7 @@ pub enum ReviewDecision {
     Reject,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SchoolResult {
     Approved,
@@ -248,19 +401,15 @@ fn text(value: &str, limit: usize, required: bool) -> Result<(), &'static str> {
 
 fn valid_date(value: &str) -> bool {
     let mut parts = value.split('-');
-    let Some((year, month, day)) =
-        parts
-            .next()
-            .zip(parts.next())
-            .zip(parts.next())
-            .and_then(|((y, m), d)| {
-                Some((
-                    y.parse::<i32>().ok()?,
-                    m.parse::<u32>().ok()?,
-                    d.parse::<u32>().ok()?,
-                ))
-            })
-    else {
+    let Some((year, month, day)) = parts.next().zip(parts.next()).zip(parts.next()).and_then(
+        |((y, m), d)| {
+            Some((
+                y.parse::<i32>().ok()?,
+                m.parse::<u32>().ok()?,
+                d.parse::<u32>().ok()?,
+            ))
+        },
+    ) else {
         return false;
     };
     let days = match month {
@@ -279,34 +428,39 @@ fn valid_date(value: &str) -> bool {
 impl Proposal {
     pub fn create(
         id: String,
+        application_no: String,
         role: Role,
         change: Change,
         now: u64,
     ) -> Result<(Self, Event), &'static str> {
         if role != Role::Initiator {
-            return Err("只有发起人可以创建提案");
+            return Err("只有普通成员可以创建采购话题");
         }
         let Change::Create {
             author,
             teacher,
-            content,
+            mut content,
         } = change
         else {
-            return Err("提案不存在");
+            return Err("话题不存在");
         };
         text(&author, 50, true)?;
         text(&teacher, 50, true)?;
         if author.trim() == teacher.trim() {
             return Err("发起人与负责人老师需要分别登记");
         }
+        content.normalize();
         content.validate()?;
         let proposal = Self {
             id,
+            application_no,
             status: Status::Draft,
             version: 1,
             revision: 1,
             author: author.trim().into(),
+            author_id: String::new(),
             teacher: teacher.trim().into(),
+            teacher_id: String::new(),
             partner: None,
             author_confirmed: false,
             partner_confirmed: false,
@@ -316,6 +470,7 @@ impl Proposal {
                 ..Links::default()
             },
             content,
+            inbound_assets: Vec::new(),
             created_at: now,
             updated_at: now,
         };
@@ -340,6 +495,53 @@ impl Proposal {
     fn clear_confirmation(&mut self) {
         self.author_confirmed = false;
         self.partner_confirmed = false;
+    }
+
+    fn validate_acceptance(&self, items: &[InboundItem]) -> Result<(), &'static str> {
+        let mut seen = HashSet::new();
+        for item in items {
+            let index = item.material_index as usize;
+            let material = self
+                .content
+                .materials
+                .get(index)
+                .ok_or("入库材料索引无效")?;
+            if material.alternative {
+                return Err("备选商品不能入库");
+            }
+            if !seen.insert(index) {
+                return Err("同一材料不能重复入库");
+            }
+            match item.mode.as_str() {
+                "new" => {
+                    text(item.name.trim(), 140, false)?;
+                    text(item.category.trim(), 40, false)?;
+                    text(item.location.trim(), 500, false)?;
+                }
+                "increment" => {
+                    if item.asset_id.trim().is_empty() {
+                        return Err("请选择要增加库存的资产");
+                    }
+                    text(item.asset_id.trim(), 100, true)?;
+                }
+                "skip" => {}
+                _ => return Err("入库方式无效"),
+            }
+            let quantity = if item.quantity_milli == 0 {
+                material.quantity_milli
+            } else {
+                item.quantity_milli
+            };
+            if !(1..=10_000_000).contains(&quantity) {
+                return Err("请核对入库数量");
+            }
+        }
+        for (index, material) in self.content.materials.iter().enumerate() {
+            if !material.alternative && !seen.contains(&index) {
+                return Err("请为每项采用材料选择入库方式");
+            }
+        }
+        Ok(())
     }
 
     fn event(&self, role: Role, kind: &str, note: String) -> Event {
@@ -371,7 +573,8 @@ impl Proposal {
         let mut reference = None;
         let mut decision_date = None;
         let kind = match change {
-            Change::Save { content } if self.editable() && self.member(role) => {
+            Change::Save { mut content } if self.editable() && self.member(role) => {
+                content.normalize();
                 content.validate()?;
                 if content == self.content {
                     return Err("没有新的修改");
@@ -387,15 +590,33 @@ impl Proposal {
                 self.clear_confirmation();
                 "saved"
             }
+            Change::Favorite { favorite } if self.member(role) => {
+                if self.content.favorite == favorite {
+                    return Err("收藏状态未变化");
+                }
+                self.content.favorite = favorite;
+                note = if favorite {
+                    "收藏话题".into()
+                } else {
+                    "取消收藏".into()
+                };
+                "favorited"
+            }
+            Change::ArchiveTopic if self.editable() && role == Role::Initiator => {
+                self.status = Status::Archived;
+                note = "归档采购话题".into();
+                "topicArchived"
+            }
             Change::Invite { name }
                 if self.editable() && role == Role::Initiator && self.partner.is_none() =>
             {
                 text(&name, 50, true)?;
                 let name = name.trim();
                 if name == self.author || name == self.teacher {
-                    return Err("请选择其他伙伴作为协作者");
+                    return Err("请选择其他成员作为协作者");
                 }
                 self.partner = Some(Invite {
+                    account_id: String::new(),
                     name: name.into(),
                     status: InviteStatus::Pending,
                 });
@@ -430,7 +651,7 @@ impl Proposal {
             Change::Comment {
                 body,
                 reply_to: reply,
-            } if self.editable() && self.member(role) => {
+            } if self.status != Status::Archived && self.member(role) => {
                 text(&body, 1600, true)?;
                 note = body.trim().into();
                 reply_to = reply;
@@ -439,7 +660,7 @@ impl Proposal {
             Change::Rate {
                 score: rating,
                 body,
-            } if self.editable() && self.member(role) => {
+            } if self.status != Status::Archived && self.member(role) => {
                 if !(1..=5).contains(&rating) {
                     return Err("评价分数必须在 1 至 5 之间");
                 }
@@ -450,14 +671,14 @@ impl Proposal {
             }
             Change::Confirm if self.editable() && self.member(role) => {
                 if self.content.purpose.trim().is_empty() {
-                    return Err("请先填写提案目的和依据");
+                    return Err("请先填写采购用途和目的");
                 }
                 if self
                     .partner
                     .as_ref()
                     .is_some_and(|p| p.status == InviteStatus::Pending)
                 {
-                    return Err("请等待伙伴响应，或撤销邀请");
+                    return Err("请等待协作者响应，或撤销邀请");
                 }
                 match role {
                     Role::Initiator if !self.author_confirmed => self.author_confirmed = true,
@@ -538,8 +759,10 @@ impl Proposal {
                 }
             }
             Change::UpdateLinks { links }
-                if matches!(self.status, Status::SchoolApproved | Status::Executing)
-                    && self.member(role) =>
+                if matches!(
+                    self.status,
+                    Status::SchoolApproved | Status::Executing | Status::Accepted
+                ) && self.member(role) =>
             {
                 text(&links.project_id, 100, false)?;
                 text(&links.task_id, 100, false)?;
@@ -551,13 +774,22 @@ impl Proposal {
                 self.links = links;
                 "linked"
             }
-            Change::Start if self.status == Status::SchoolApproved && role == Role::Initiator => {
+            Change::Start if self.status == Status::SchoolApproved && self.member(role) => {
                 self.status = Status::Executing;
                 "started"
             }
-            Change::Archive { note: body }
-                if self.status == Status::Executing && role == Role::Initiator =>
-            {
+            Change::Accept {
+                note: body,
+                items,
+            } if self.status == Status::Executing && self.member(role) => {
+                text(&body, 1600, false)?;
+                self.validate_acceptance(&items)?;
+                note = body.trim().into();
+                self.inbound_assets.clear();
+                self.status = Status::Accepted;
+                "accepted"
+            }
+            Change::Archive { note: body } if self.status == Status::Accepted && self.member(role) => {
                 text(&body, 1600, true)?;
                 self.status = Status::Archived;
                 note = body.trim().into();
@@ -583,8 +815,16 @@ mod tests {
     fn content() -> Content {
         Content {
             title: "铝板采购".into(),
+            background: "用于工作台结构件加工".into(),
             purpose: "加工底板".into(),
+            necessity: "现有板材厚度不足".into(),
+            selection_rationale: "对比后选择常规规格".into(),
+            expected_outcome: "完成底板试制".into(),
+            budget_note: "含运费".into(),
             notes: String::new(),
+            category: "板材".into(),
+            tags: vec![],
+            favorite: false,
             project_id: String::new(),
             materials: Vec::new(),
         }
@@ -593,6 +833,7 @@ mod tests {
     fn draft() -> Proposal {
         Proposal::create(
             "test-proposal".into(),
+            "CG-TEST-001".into(),
             Role::Initiator,
             Change::Create {
                 author: "学生".into(),
@@ -691,10 +932,20 @@ mod tests {
         p.advance(Role::Initiator, Change::Start, 9).unwrap();
         p.advance(
             Role::Initiator,
+            Change::Accept {
+                note: "验收入库".into(),
+                items: vec![],
+            },
+            10,
+        )
+        .unwrap();
+        assert_eq!(p.status, Status::Accepted);
+        p.advance(
+            Role::Initiator,
             Change::Archive {
                 note: "验收入库".into(),
             },
-            10,
+            11,
         )
         .unwrap();
         assert_eq!(p.status, Status::Archived);
@@ -773,20 +1024,156 @@ mod tests {
     fn money_rounds_to_cents_and_excludes_alternatives() {
         let mut c = content();
         c.materials.push(Material {
+            id: "a".into(),
             name: "板材".into(),
             specification: "18mm".into(),
+            model: "B-18".into(),
             unit: "平方米".into(),
             quantity_milli: 1500,
             price_cents: 2555,
             url: String::new(),
             image: String::new(),
+            alternative_to: String::new(),
             alternative: false,
         });
         let mut alternative = c.materials[0].clone();
+        alternative.id = "b".into();
         alternative.alternative = true;
+        alternative.alternative_to = "a".into();
         c.materials.push(alternative);
         assert_eq!(c.budget_cents(), 3833);
+        assert_eq!(c.alternatives_cents(), 3833);
         assert!(valid_date("2028-02-29"));
         assert!(!valid_date("2026-02-29"));
+    }
+
+    #[test]
+    fn favorite_and_archive_topic_preserve_confirmations() {
+        let mut p = draft();
+        p.advance(Role::Initiator, Change::Confirm, 2).unwrap();
+        p.advance(Role::Initiator, Change::Favorite { favorite: true }, 3)
+            .unwrap();
+        assert!(p.author_confirmed);
+        assert!(p.content.favorite);
+        p.advance(Role::Initiator, Change::ArchiveTopic, 4).unwrap();
+        assert_eq!(p.status, Status::Archived);
+        assert!(p
+            .advance(
+                Role::Initiator,
+                Change::Save {
+                    content: content()
+                },
+                5
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn acceptance_requires_every_adopted_material() {
+        let mut c = content();
+        c.materials.push(Material {
+            id: "a".into(),
+            name: "开发板".into(),
+            specification: "ESP32".into(),
+            model: "S3".into(),
+            unit: "块".into(),
+            quantity_milli: 2000,
+            price_cents: 5000,
+            url: String::new(),
+            image: String::new(),
+            alternative_to: String::new(),
+            alternative: false,
+        });
+        let mut proposal = Proposal::create(
+            "accept-test".into(),
+            "CG-TEST-002".into(),
+            Role::Initiator,
+            Change::Create {
+                author: "学生".into(),
+                teacher: "老师".into(),
+                content: c,
+            },
+            1,
+        )
+        .unwrap()
+        .0;
+        proposal
+            .advance(Role::Initiator, Change::Confirm, 2)
+            .unwrap();
+        proposal
+            .advance(Role::Initiator, Change::Submit, 3)
+            .unwrap();
+        proposal
+            .advance(
+                Role::Teacher,
+                Change::Review {
+                    decision: ReviewDecision::Approve,
+                    note: String::new(),
+                },
+                4,
+            )
+            .unwrap();
+        proposal
+            .advance(
+                Role::Initiator,
+                Change::RecordSchool {
+                    result: SchoolResult::Approved,
+                    note: "批准".into(),
+                    reference: String::new(),
+                    decision_date: "2026-12-15".into(),
+                },
+                5,
+            )
+            .unwrap();
+        proposal
+            .advance(Role::Initiator, Change::Start, 6)
+            .unwrap();
+        assert!(proposal
+            .advance(
+                Role::Initiator,
+                Change::Accept {
+                    note: String::new(),
+                    items: vec![]
+                },
+                7
+            )
+            .is_err());
+        assert!(proposal
+            .advance(
+                Role::Initiator,
+                Change::Accept {
+                    note: String::new(),
+                    items: vec![InboundItem {
+                        material_index: 0,
+                        mode: "increment".into(),
+                        asset_id: String::new(),
+                        name: String::new(),
+                        category: String::new(),
+                        location: String::new(),
+                        quantity_milli: 0,
+                    }],
+                },
+                7
+            )
+            .is_err());
+        proposal
+            .advance(
+                Role::Initiator,
+                Change::Accept {
+                    note: "到货验收".into(),
+                    items: vec![InboundItem {
+                        material_index: 0,
+                        mode: "new".into(),
+                        asset_id: String::new(),
+                        name: "开发板".into(),
+                        category: "开发板".into(),
+                        location: "A-01".into(),
+                        quantity_milli: 0,
+                    }],
+                },
+                8,
+            )
+            .unwrap();
+        assert_eq!(proposal.status, Status::Accepted);
     }
 }

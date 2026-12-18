@@ -1,34 +1,45 @@
 # Studio OS
 
-Studio OS 是面向工作室研发管理的 Windows 桌面应用。V0.2.0 在原有工作台、项目、任务和资产基础上增加协同提案与审批中心。
+Studio OS 是面向高校工作室研发与采购管理的 Windows 桌面应用（Tauri 2 + Vue 3 + TypeScript + Rust，v0.3.0），提供工作台、物料材料协同申报审批、资产管理、消息中心、GitHub 只读浏览与系统设置。
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/linsion07/Studio-OS/releases) 下载 `Studio-OS_0.2.0_x64_Setup.exe`。安装向导支持自定义安装位置、桌面及开始菜单快捷方式和卸载入口。安装包内置 WebView2 引导程序。首次安装且系统缺少 WebView2 时，引导程序会联网下载运行时。应用从快捷方式启动。
+从 [GitHub Releases](https://github.com/linsion07/Studio-OS/releases) 下载 `Studio-OS_0.3.0_x64_Setup.exe`（若当前环境未能构建安装包，请使用 Windows 工具链按下方命令构建）。安装包内置 WebView2 引导程序。应用数据保存在 `%APPDATA%\com.linsion.studioos\studio.sqlite3`，GitHub Token 由 Windows 凭据管理器保存。
 
-应用数据保存在 Windows 当前用户的应用数据目录，SQLite 文件为 `%APPDATA%\com.linsion.studioos\studio.sqlite3`。连接的密钥和密码由 Windows 凭据管理器保存。
+## 功能
 
-## 使用
+- **综合工作台**：资产统计与库存预警、GitHub 动态、物料申报进度、待处理事项与资产分类分布。
+- **物料材料**：话题式协同采购。创建话题 → 独立/邀请协作者共同讨论 → 选材与备选对比、预算自动汇总 → 负责人老师与协作者确认 → 提交并锁定版本 → 老师审批（通过/退回修改/驳回，必填意见）→ 正式采购申请 PDF → 平台外学校结果手动登记 → 采购执行 → 到货验收（新建资产/增加库存/暂不入库）→ 归档。保留每次提交与审批历史，退回后生成新修订并重新确认。
+- **资产管理**：实体/数字资产增删改查、编号 `AST-YYYYMMDD-序列`、库存与预警线、位置、状态、采购来源、关联申报、入库历史与防重复入库。
+- **消息中心**：协作邀请、评论/回复、审批与资产入库通知，支持未读筛选、搜索与跳转话题。
+- **GitHub 开发中心**：仓库、提交、分支、Issue、Pull Request、Actions、Release 浏览，Token 通过凭据管理器保存，不写入数据库或导出。
+- **系统设置**：共享服务账号注册/登录与退出、学校/工作室/Logo、PDF 模板（公文式/紧凑）、主题与动效、GitHub 连接、演示模式。
 
-- 默认打开浅色本地工作区。在工作台点「查看演示」可预览示例数据，顶部横幅可退出演示。
-- 用 `Ctrl+K` 搜索模块、项目、任务或资产。在工作台进入全屏看板，用 `Esc` 或顶部按钮退出。
-- 项目信息、任务、资产档案和设置在重启后保留。看板支持拖拽，也支持用任务内的状态选择器移动。
-- GitHub 连接需要对目标仓库有读权限的 Token。AI 使用供应商提供的 OpenAI 兼容 Base URL，实时获取 `/models`。NAS 使用 WebDAV 和设备授权账号浏览目录。
-- 在「协同提案与审批」中保存草稿并登记伙伴邀请，切换本机角色后可协作、确认和审批。审批通过后可导出 Word 或 PDF。学校结果由人工登记。账户认证和网络同步仍在规划中。
-- 服务界面按设备和 API 返回能力显示数据。费用、余额和设备健康等缺少数据源的读数显示为「不可用」。
+## 本机模式与共享协作
 
-## 开发
+- 未登录共享服务时为**本机演练（非多人协作）**：数据写入本机 SQLite，可通过角色切换演练完整流程。
+- 在「系统设置 → 共享服务」连接 `server/` 提供的 FastAPI 服务（见 [server/README.md](server/README.md)）并登录后为**真实多人协作**：账号认证、权限校验、协作编辑（乐观锁 + 幂等操作）、审批记录、消息与增量同步均由服务端处理。本地模拟数据不会冒充多人协作。
+- 服务端不保存 GitHub Token、本机资产库与导出文件；验收后由桌面端将入库记录写入本机资产库。
 
-安装 Windows x64 MSVC 工具链、Windows SDK、Rust、Node.js 22 或以上。Python 后台目前为扩展边界。
+## 开发与验证
 
 ```powershell
 npm ci
-npm run tauri dev
 npm run check
+npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 npm run tauri -- build --bundles nsis --target x86_64-pc-windows-msvc
 ```
 
-发布时将 `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis` 下的安装程序命名为 `Studio-OS_<version>_x64_Setup.exe`。版本标签采用 `vX.Y.Z`，稳定分支为 `main`，开发分支为 `develop`。
+共享服务：
+
+```bash
+cd server
+pip install -r requirements-dev.txt
+python3 -m pytest tests -q
+uvicorn app.main:app --host 0.0.0.0 --port 8765
+```
+
+发布时将 NSIS 安装程序命名为 `Studio-OS_<version>_x64_Setup.exe`，版本标签 `vX.Y.Z`，稳定分支 `main`，开发分支 `develop`。修改数据形状时添加可重复执行的迁移并保留既有记录。
 
 [架构](ARCHITECTURE.md) · [设计系统](DESIGN_SYSTEM.md) · [路线图](ROADMAP.md) · [变更记录](CHANGELOG.md) · [交接](HANDOVER.md)
