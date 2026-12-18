@@ -101,7 +101,7 @@ const timeText = (item: Notice) => {
     <header class="page-header">
       <div>
         <h1>消息中心</h1>
-        <p>协作邀请、评论回复、审批通知与资产入库消息。</p>
+        <p>协作邀请、评论回复、申报与学校结果通知及资产入库消息。</p>
       </div>
       <div class="row wrap">
         <span class="tag" :class="remote ? 'accent' : 'warn'">
@@ -117,7 +117,7 @@ const timeText = (item: Notice) => {
       <span class="mini-icon"><Laptop /></span>
       <span class="detail-label grow">
         <b>本机演练模式（非多人协作）</b>
-        <small>当前通知来自本机 SQLite 中的采购流程演练记录；登录共享服务后，将显示其他成员邀请、评论与老师审批产生的真实通知。</small>
+        <small>当前通知来自本机 SQLite 中的采购流程演练记录；登录共享服务后，将显示其他成员邀请、评论、申报与学校结果登记产生的真实通知。</small>
       </span>
       <RouterLink :to="{ name: 'settings', hash: '#shared' }" class="text-button">前往登录共享服务 <ChevronRight /></RouterLink>
     </div>
@@ -156,7 +156,7 @@ const timeText = (item: Notice) => {
         </label>
       </div>
 
-      <Empty v-if="!shown.length" title="暂无通知" detail="调整筛选条件，或等待协作与审批动态。" />
+      <Empty v-if="!shown.length" title="暂无通知" detail="调整筛选条件，或等待协作与申报动态。" />
       <div v-else class="notice-list">
         <article v-for="item in shown" :key="item.id" class="notice-card" :class="{ unread: !item.read }">
           <span class="notice-dot" :aria-label="item.read ? '已读' : '未读'"></span>

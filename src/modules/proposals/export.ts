@@ -2,7 +2,6 @@ import {
   alternativesTotal,
   budget,
   money,
-  moment,
   quantityText,
   subtotal,
   type ExportContext,
@@ -35,6 +34,7 @@ interface Row {
   quantityText: string
   price: string
   subtotal: string
+  channel: string
   url: string
   image: string
   alternative: boolean
@@ -72,7 +72,6 @@ interface Application {
   totalUpper: string
   alternativesTotalCents: number
   alternativesTotalText: string
-  approval: { name: string; at: number; note: string; revision: number } | null
   links: { label: string; url: string; alternative: boolean }[]
   imageCount: number
 }
@@ -158,6 +157,7 @@ function toRow(item: Material, index: number, primary: Map<string, Material>): R
     quantityText: quantityText(item.quantityMilli),
     price: money(item.priceCents),
     subtotal: money(subtotal(item)),
+    channel: item.purchaseChannel,
     url: item.url,
     image: item.image,
     alternative: item.alternative,
@@ -219,18 +219,10 @@ function application(context: ExportContext, options: ExportOptions): Applicatio
     totalUpper: rmbUpper(totalCents),
     alternativesTotalCents: altCents,
     alternativesTotalText: money(altCents),
-    approval: context.approval
-      ? {
-          name: context.approval.name || locked.teacher,
-          at: context.approval.at,
-          note: context.approval.note,
-          revision: context.approval.revision,
-        }
-      : null,
     links: [...rows, ...alternatives]
       .filter((row) => row.url)
       .map((row) => ({
-        label: `${row.alternative ? '备选' : '采用'} · ${row.name}${row.spec ? '（' + row.spec + '）' : ''}`,
+        label: `${row.alternative ? '备选' : '采用'}${row.channel ? ' · ' + row.channel : ''} · ${row.name}${row.spec ? '（' + row.spec + '）' : ''}`,
         url: row.url,
         alternative: row.alternative,
       })),
@@ -306,7 +298,12 @@ async function word(data: Application): Promise<Uint8Array> {
                   shading: i === 0 ? { fill: 'EEF1F5' } : undefined,
                   children: [
                     new Paragraph({
-                      alignment: j >= 3 && j <= 6 && i > 0 ? AlignmentType.RIGHT : AlignmentType.LEFT,
+                      alignment:
+                        i > 0 && j >= 5 && j <= 7
+                          ? AlignmentType.RIGHT
+                          : i > 0 && (j === 0 || j === 4)
+                            ? AlignmentType.CENTER
+                            : AlignmentType.LEFT,
                       children: [new TextRun({ font, text: value || '—', bold: i === 0, size: 19 })],
                     }),
                   ],
@@ -354,12 +351,13 @@ async function word(data: Application): Promise<Uint8Array> {
   if (data.rows.length) {
     children.push(
       table(
-        ['序号', '名称', '规格型号', '单位', '数量', '单价（元）', '小计（元）'],
-        [5, 24, 26, 7, 9, 12, 17],
+        ['序号', '名称', '规格型号', '采购方式', '单位', '数量', '单价（元）', '小计（元）'],
+        [4, 20, 22, 10, 6, 8, 12, 18],
         data.rows.map((row) => [
           String(row.index),
           row.name,
           row.spec || '—',
+          row.channel || '—',
           row.unit,
           row.quantityText,
           row.price,
@@ -372,12 +370,13 @@ async function word(data: Application): Promise<Uint8Array> {
     children.push(
       p(`备选商品对比（不计入申请金额，备选合计 ¥${data.alternativesTotalText}）`, 22, true, 110),
       table(
-        ['对应采用材料', '备选名称', '规格型号', '单位', '数量', '单价（元）', '小计（元）'],
-        [17, 20, 25, 7, 8, 10, 13],
+        ['对应采用材料', '备选名称', '规格型号', '采购方式', '单位', '数量', '单价（元）', '小计（元）'],
+        [15, 16, 20, 10, 6, 7, 10, 16],
         data.alternatives.map((row) => [
           row.forName,
           row.name,
           row.spec || '—',
+          row.channel || '—',
           row.unit,
           row.quantityText,
           row.price,
@@ -392,23 +391,16 @@ async function word(data: Application): Promise<Uint8Array> {
   )
   if (data.budgetNote) children.push(p(`预算说明：${data.budgetNote}`))
   if (data.notes) children.push(heading('六、其他说明'), p(data.notes))
-  children.push(heading('七、负责人老师审批意见与签字'))
-  if (data.approval) {
-    children.push(
-      p(`审批结论：同意本次采购申请`, 23, true),
-      p(`审批人：${data.approval.name}　审批时间：${moment(data.approval.at)}　基于第 ${data.approval.revision} 版`),
-      p(data.approval.note || '同意本次申请。'),
-    )
-  } else
-    children.push(
-      p(
-        data.testMark
-          ? '（测试用例生成 · 本文件不代表真实审批意见）'
-          : data.draft
-            ? '（草稿：尚未提交或尚未经负责人老师审批通过，不得作为正式采购依据。）'
-            : '（暂无审批记录）',
-      ),
-    )
+  children.push(heading('七、学校审批结果与签字'))
+  children.push(
+    p(
+      data.testMark
+        ? '（测试用例生成 · 本文件不代表真实审批意见）'
+        : data.draft
+          ? '（草稿：尚未提交锁定，不得作为正式采购依据。）'
+          : '（学校审批结果由申请人在平台外办理后登记，本栏留空供签字盖章。）',
+    ),
+  )
   children.push(
     p('申请人签字：________________　　负责人老师签字：________________　　学校主管部门签字（盖章）：________________', 21, false, 260),
     p('日期：________ 年 ____ 月 ____ 日', 21),
@@ -418,7 +410,7 @@ async function word(data: Application): Promise<Uint8Array> {
     data.links.forEach((link, index) => children.push(p(`${index + 1}. ${link.label}\n${link.url}`, 19)))
   } else children.push(p('无商品链接。'))
   if (data.imageCount) children.push(p(`随附材料参考图片 ${data.imageCount} 张（见电子材料）。`, 19))
-  if (data.testMark) children.push(p('【测试用途】本文件由自动化测试生成，仅用于验证 PDF/Word 导出、预算与审批状态，不作为真实采购依据。', 21, true, 180))
+  if (data.testMark) children.push(p('【测试用途】本文件由自动化测试生成，仅用于验证 PDF/Word 导出、预算与申报状态，不作为真实采购依据。', 21, true, 180))
   const doc = new Document({
     creator: 'Studio OS',
     title: data.title,
@@ -779,7 +771,7 @@ async function pdf(data: Application, options: ExportOptions): Promise<ExportRes
     if (data.draft) {
       font(compact ? 10.5 : 11.5, true, sansFamily)
       ctx.fillStyle = '#8b4a10'
-      ctx.fillText('草稿文件：仅供讨论与预审，未取得负责人老师审批通过前不得作为正式采购依据。', marginX, y + 2)
+      ctx.fillText('草稿文件：仅供讨论与预审，提交锁定前不得作为正式采购依据。', marginX, y + 2)
       y += compact ? 22 : 26
     }
     y += compact ? 4 : 8
@@ -808,15 +800,15 @@ async function pdf(data: Application, options: ExportOptions): Promise<ExportRes
   if (data.rows.length) {
     table(
       {
-        widths: [5, 24, 26, 7, 9, 12, 17],
-        headers: ['序号', '名称', '规格型号', '单位', '数量', '单价（元）', '小计（元）'],
-        font: compact ? 10.2 : 11.3,
-        align: ['center', 'left', 'left', 'center', 'right', 'right', 'right'],
-        rowPadX: compact ? 4 : 5,
+        widths: [4, 20, 22, 10, 6, 8, 12, 18],
+        headers: ['序号', '名称', '规格型号', '采购方式', '单位', '数量', '单价（元）', '小计（元）'],
+        font: compact ? 9.8 : 10.8,
+        align: ['center', 'left', 'left', 'left', 'center', 'right', 'right', 'right'],
+        rowPadX: compact ? 3.5 : 4.5,
         rowPadY: compact ? 4.5 : 5.5,
         lineHeight: compact ? 14.5 : 16.5,
       },
-      data.rows.map((row) => [String(row.index), row.name, row.spec || '—', row.unit, row.quantityText, row.price, row.subtotal]),
+      data.rows.map((row) => [String(row.index), row.name, row.spec || '—', row.channel || '—', row.unit, row.quantityText, row.price, row.subtotal]),
     )
   } else paragraph('暂无采用材料。')
   if (data.alternatives.length) {
@@ -829,15 +821,15 @@ async function pdf(data: Application, options: ExportOptions): Promise<ExportRes
     })
     table(
       {
-        widths: [17, 20, 25, 7, 8, 10, 13],
-        headers: ['对应采用材料', '备选名称', '规格型号', '单位', '数量', '单价（元）', '小计（元）'],
-        font: compact ? 9.8 : 10.8,
-        align: ['left', 'left', 'left', 'center', 'right', 'right', 'right'],
-        rowPadX: compact ? 3.5 : 4.5,
+        widths: [15, 16, 20, 10, 6, 7, 10, 16],
+        headers: ['对应采用材料', '备选名称', '规格型号', '采购方式', '单位', '数量', '单价（元）', '小计（元）'],
+        font: compact ? 9.4 : 10.2,
+        align: ['left', 'left', 'left', 'left', 'center', 'right', 'right', 'right'],
+        rowPadX: compact ? 3 : 4,
         rowPadY: compact ? 4 : 5,
         lineHeight: compact ? 13.5 : 15.5,
       },
-      data.alternatives.map((row) => [row.forName, row.name, row.spec || '—', row.unit, row.quantityText, row.price, row.subtotal]),
+      data.alternatives.map((row) => [row.forName, row.name, row.spec || '—', row.channel || '—', row.unit, row.quantityText, row.price, row.subtotal]),
     )
   }
   // total box
@@ -877,26 +869,16 @@ async function pdf(data: Application, options: ExportOptions): Promise<ExportRes
     paragraph(data.notes.trim(), { after: compact ? 2 : 5 })
   }
 
-  // 审批意见与签字
-  sectionTitle(6, '审批意见与签字')
-  if (data.approval) {
-    paragraph('审批结论：同意本次采购申请', { bold: true, family: compact ? sansFamily : bodyFamily, after: 2 })
-    paragraph(`审批人：${data.approval.name}　　审批时间：${moment(data.approval.at)}　　审批版本：第 ${data.approval.revision} 版`, {
-      size: bodySize - 0.5,
-      family: sansFamily,
-      after: 2,
-    })
-    paragraph('审批意见：' + (data.approval.note.trim() || '同意本次申请。'), { after: 4 })
-  } else {
-    paragraph(
-      data.testMark
-        ? '（测试用途样例，无真实审批记录；正式流程须经负责人老师审批通过后生成同类文件。）'
-        : data.draft
-          ? '（草稿：尚无负责人老师审批意见。正式申请须经审批通过后生成锁定版文件。）'
-          : '（暂无审批记录）',
-      { size: bodySize - 0.5, color: muted, family: sansFamily, after: 4 },
-    )
-  }
+  // 学校审批结果与签字
+  sectionTitle(6, '学校审批结果与签字')
+  paragraph(
+    data.testMark
+      ? '（测试用途样例，无真实学校审批记录；正式申报锁定后生成同类文件。）'
+      : data.draft
+        ? '（草稿：尚未提交锁定。正式申请须在提交锁定后生成正式文件。）'
+        : '（学校审批结果由申请人在平台外办理后登记，本栏留空供签字盖章。）',
+    { size: bodySize - 0.5, color: muted, family: sansFamily, after: 4 },
+  )
   ensure(compact ? 100 : 118)
   const signY = y + (compact ? 4 : 8)
   const colW = usable / (compact ? 2 : 3)

@@ -53,6 +53,8 @@ pub struct Material {
     pub unit: String,
     pub quantity_milli: u64,
     pub price_cents: u64,
+    #[serde(default)]
+    pub purchase_channel: String,
     pub url: String,
     pub image: String,
     #[serde(default)]
@@ -70,6 +72,7 @@ impl Material {
         text(&self.name, 140, true)?;
         text(&self.specification, 300, false)?;
         text(&self.model, 160, false)?;
+        text(&self.purchase_channel, 20, false)?;
         text(&self.unit, 16, true)?;
         if !(1..=10_000_000).contains(&self.quantity_milli) || self.price_cents > 100_000_000 {
             return Err("请核对材料数量和单价");
@@ -330,10 +333,6 @@ pub enum Change {
     },
     Confirm,
     Submit,
-    Review {
-        decision: ReviewDecision,
-        note: String,
-    },
     RecordSchool {
         result: SchoolResult,
         note: String,
@@ -352,14 +351,6 @@ pub enum Change {
     Archive {
         note: String,
     },
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ReviewDecision {
-    Approve,
-    Return,
-    Reject,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -705,36 +696,12 @@ impl Proposal {
                 self.status = Status::Submitted;
                 "submitted"
             }
-            Change::Review {
-                decision,
-                note: body,
-            } if self.status == Status::Submitted && role == Role::Teacher => {
-                let approve = matches!(decision, ReviewDecision::Approve);
-                text(&body, 1600, !approve)?;
-                note = body.trim().into();
-                match decision {
-                    ReviewDecision::Approve => {
-                        self.status = Status::TeacherApproved;
-                        "teacherApproved"
-                    }
-                    ReviewDecision::Return => {
-                        self.status = Status::Returned;
-                        self.revision += 1;
-                        self.clear_confirmation();
-                        "teacherReturned"
-                    }
-                    ReviewDecision::Reject => {
-                        self.status = Status::TeacherRejected;
-                        "teacherRejected"
-                    }
-                }
-            }
             Change::RecordSchool {
                 result,
                 note: body,
                 reference: document,
                 decision_date: date,
-            } if self.status == Status::TeacherApproved
+            } if matches!(self.status, Status::Submitted | Status::TeacherApproved)
                 && matches!(role, Role::Initiator | Role::Teacher) =>
             {
                 text(&body, 1600, true)?;
@@ -880,28 +847,20 @@ mod tests {
     }
 
     #[test]
-    fn teacher_return_reopens_another_revision_and_locks_submissions() {
+    fn school_return_reopens_another_revision_and_locks_submissions() {
         let mut p = draft();
         p.advance(Role::Initiator, Change::Confirm, 2).unwrap();
         p.advance(Role::Initiator, Change::Submit, 3).unwrap();
         assert!(p
             .advance(Role::Initiator, Change::Save { content: content() }, 4)
             .is_err());
-        assert!(p
-            .advance(
-                Role::Initiator,
-                Change::Review {
-                    decision: ReviewDecision::Approve,
-                    note: String::new()
-                },
-                4
-            )
-            .is_err());
         p.advance(
             Role::Teacher,
-            Change::Review {
-                decision: ReviewDecision::Return,
+            Change::RecordSchool {
+                result: SchoolResult::Returned,
                 note: "补规格".into(),
+                reference: String::new(),
+                decision_date: "2026-12-15".into(),
             },
             4,
         )
@@ -913,16 +872,7 @@ mod tests {
         p.advance(Role::Initiator, Change::Confirm, 5).unwrap();
         p.advance(Role::Initiator, Change::Submit, 6).unwrap();
         assert_eq!(p.submitted_revision, Some(2));
-        p.advance(
-            Role::Teacher,
-            Change::Review {
-                decision: ReviewDecision::Approve,
-                note: String::new(),
-            },
-            7,
-        )
-        .unwrap();
-        assert!(p.advance(Role::Initiator, Change::Start, 8).is_err());
+        assert!(p.advance(Role::Initiator, Change::Start, 7).is_err());
         p.advance(
             Role::Initiator,
             Change::RecordSchool {
@@ -931,17 +881,17 @@ mod tests {
                 reference: "2026-01".into(),
                 decision_date: "2026-12-15".into(),
             },
-            8,
+            7,
         )
         .unwrap();
-        p.advance(Role::Initiator, Change::Start, 9).unwrap();
+        p.advance(Role::Initiator, Change::Start, 8).unwrap();
         p.advance(
             Role::Initiator,
             Change::Accept {
                 note: "验收入库".into(),
                 items: vec![],
             },
-            10,
+            9,
         )
         .unwrap();
         assert_eq!(p.status, Status::Accepted);
@@ -950,14 +900,14 @@ mod tests {
             Change::Archive {
                 note: "验收入库".into(),
             },
-            11,
+            10,
         )
         .unwrap();
         assert_eq!(p.status, Status::Archived);
     }
 
     #[test]
-    fn rejection_and_school_return_follow_distinct_paths() {
+    fn school_outcomes_follow_distinct_paths_and_legacy_statuses_stay_readable() {
         for result in [SchoolResult::Rejected, SchoolResult::Returned] {
             let mut proposal = draft();
             proposal
@@ -965,16 +915,6 @@ mod tests {
                 .unwrap();
             proposal
                 .advance(Role::Initiator, Change::Submit, 3)
-                .unwrap();
-            proposal
-                .advance(
-                    Role::Teacher,
-                    Change::Review {
-                        decision: ReviewDecision::Approve,
-                        note: String::new(),
-                    },
-                    4,
-                )
                 .unwrap();
             let reopen = matches!(result, SchoolResult::Returned);
             proposal
@@ -986,43 +926,38 @@ mod tests {
                         reference: String::new(),
                         decision_date: "2026-12-15".into(),
                     },
-                    5,
+                    4,
                 )
                 .unwrap();
             assert_eq!(proposal.editable(), reopen);
-            assert!(proposal.advance(Role::Initiator, Change::Start, 6).is_err());
+            assert!(proposal.advance(Role::Initiator, Change::Start, 5).is_err());
         }
-        let mut proposal = draft();
-        proposal
-            .advance(Role::Initiator, Change::Confirm, 2)
-            .unwrap();
-        proposal
-            .advance(Role::Initiator, Change::Submit, 3)
-            .unwrap();
-        assert!(proposal
+        let mut legacy = draft();
+        legacy.status = Status::TeacherApproved;
+        legacy.submitted_revision = Some(1);
+        legacy
             .advance(
-                Role::Teacher,
-                Change::Review {
-                    decision: ReviewDecision::Reject,
-                    note: String::new(),
+                Role::Initiator,
+                Change::RecordSchool {
+                    result: SchoolResult::Approved,
+                    note: "旧数据继续登记".into(),
+                    reference: String::new(),
+                    decision_date: "2026-12-15".into(),
                 },
-                4
-            )
-            .is_err());
-        proposal
-            .advance(
-                Role::Teacher,
-                Change::Review {
-                    decision: ReviewDecision::Reject,
-                    note: "重复采购".into(),
-                },
-                5,
+                2,
             )
             .unwrap();
-        assert_eq!(proposal.status, Status::TeacherRejected);
-        assert!(proposal
-            .advance(Role::Initiator, Change::Confirm, 6)
-            .is_err());
+        assert_eq!(legacy.status, Status::SchoolApproved);
+        let rejected = serde_json::to_string(&Status::TeacherRejected).unwrap();
+        assert_eq!(rejected, "\"teacherRejected\"");
+        assert_eq!(
+            serde_json::from_str::<Status>(&rejected).unwrap(),
+            Status::TeacherRejected
+        );
+        assert!(serde_json::from_str::<Change>(
+            r#"{"type":"review","decision":"approve","note":""}"#
+        )
+        .is_err());
     }
 
     #[test]
@@ -1036,6 +971,7 @@ mod tests {
             unit: "平方米".into(),
             quantity_milli: 1500,
             price_cents: 2555,
+            purchase_channel: "网购".into(),
             url: String::new(),
             image: String::new(),
             alternative_to: String::new(),
@@ -1048,6 +984,10 @@ mod tests {
         c.materials.push(alternative);
         assert_eq!(c.budget_cents(), 3833);
         assert_eq!(c.alternatives_cents(), 3833);
+        assert!(c.validate().is_ok());
+        c.materials[0].purchase_channel = "网".repeat(21);
+        assert!(c.validate().is_err());
+        c.materials[0].purchase_channel = "网购".into();
         assert!(valid_date("2028-02-29"));
         assert!(!valid_date("2026-02-29"));
     }
@@ -1078,6 +1018,7 @@ mod tests {
             unit: "块".into(),
             quantity_milli: 2000,
             price_cents: 5000,
+            purchase_channel: String::new(),
             url: String::new(),
             image: String::new(),
             alternative_to: String::new(),
@@ -1104,16 +1045,6 @@ mod tests {
             .unwrap();
         proposal
             .advance(
-                Role::Teacher,
-                Change::Review {
-                    decision: ReviewDecision::Approve,
-                    note: String::new(),
-                },
-                4,
-            )
-            .unwrap();
-        proposal
-            .advance(
                 Role::Initiator,
                 Change::RecordSchool {
                     result: SchoolResult::Approved,
@@ -1121,10 +1052,10 @@ mod tests {
                     reference: String::new(),
                     decision_date: "2026-12-15".into(),
                 },
-                5,
+                4,
             )
             .unwrap();
-        proposal.advance(Role::Initiator, Change::Start, 6).unwrap();
+        proposal.advance(Role::Initiator, Change::Start, 5).unwrap();
         assert!(proposal
             .advance(
                 Role::Initiator,
@@ -1132,7 +1063,7 @@ mod tests {
                     note: String::new(),
                     items: vec![]
                 },
-                7
+                6
             )
             .is_err());
         assert!(proposal
@@ -1150,7 +1081,7 @@ mod tests {
                         quantity_milli: 0,
                     }],
                 },
-                7
+                6
             )
             .is_err());
         proposal
@@ -1168,7 +1099,7 @@ mod tests {
                         quantity_milli: 0,
                     }],
                 },
-                8,
+                7,
             )
             .unwrap();
         assert_eq!(proposal.status, Status::Accepted);

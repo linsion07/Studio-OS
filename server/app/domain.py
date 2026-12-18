@@ -1,6 +1,6 @@
 """Shared proposal domain rules, mirrored from src-tauri/src/proposals/model.rs.
 
-Pure functions only: validation, normalization, the approval state machine and
+Pure functions only: validation, normalization, the proposal state machine and
 acceptance planning. Persistence, authentication and permissions live in main.py.
 """
 from __future__ import annotations
@@ -97,6 +97,7 @@ def normalize_content(raw: object) -> dict:
                 "unit": _field_str(item, "unit"),
                 "quantityMilli": _field_int(item, "quantityMilli"),
                 "priceCents": _field_int(item, "priceCents"),
+                "purchaseChannel": _field_str(item, "purchaseChannel"),
                 "url": _field_str(item, "url"),
                 "image": _field_str(item, "image"),
                 "alternativeTo": _field_str(item, "alternativeTo"),
@@ -177,6 +178,7 @@ def _validate_material(material: dict) -> None:
     text(material["name"], 140, True)
     text(material["specification"], 300, False)
     text(material["model"], 160, False)
+    text(material["purchaseChannel"], 20, False)
     text(material["unit"], 16, True)
     quantity = material["quantityMilli"]
     price = material["priceCents"]
@@ -620,33 +622,10 @@ def advance(proposal: dict, role: str, change: object, now: int) -> dict:
         proposal["submittedRevision"] = proposal["revision"]
         proposal["status"] = "submitted"
         kind = "submitted"
-    elif change_type == "review":
-        if role != "teacher":
-            raise DomainError(denied, 403)
-        if proposal["status"] != "submitted":
-            raise DomainError(denied)
-        decision = _change_str(change, "decision")
-        if decision not in ("approve", "return", "reject"):
-            raise DomainError("提交内容格式无效")
-        body = _change_str(change, "note")
-        approve = decision == "approve"
-        text(body, 1600, not approve)
-        note = body.strip()
-        if decision == "approve":
-            proposal["status"] = "teacherApproved"
-            kind = "teacherApproved"
-        elif decision == "return":
-            proposal["status"] = "returned"
-            proposal["revision"] += 1
-            clear_confirmation(proposal)
-            kind = "teacherReturned"
-        else:
-            proposal["status"] = "teacherRejected"
-            kind = "teacherRejected"
     elif change_type == "recordSchool":
         if role not in ("initiator", "teacher"):
             raise DomainError(denied, 403)
-        if proposal["status"] != "teacherApproved":
+        if proposal["status"] not in ("submitted", "teacherApproved"):
             raise DomainError(denied)
         result = _change_str(change, "result")
         if result not in ("approved", "returned", "rejected"):

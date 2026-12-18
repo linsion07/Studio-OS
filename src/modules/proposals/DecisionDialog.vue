@@ -12,7 +12,6 @@ import {
   type InboundItem,
   type Material,
   type Proposal,
-  type ReviewDecision,
   type SchoolResult,
 } from './api'
 
@@ -22,7 +21,6 @@ export type Action =
   | 'respondInvite'
   | 'confirm'
   | 'submit'
-  | 'review'
   | 'recordSchool'
   | 'start'
   | 'accept'
@@ -39,8 +37,7 @@ const titles: Record<Action, string> = {
   removeInvite: '撤销协作关系',
   respondInvite: '响应协作邀请',
   confirm: '确认当前版本',
-  submit: '提交负责人老师审批',
-  review: '登记老师审批意见',
+  submit: '提交正式申报',
   recordSchool: '登记学校审批结果',
   start: '开始采购执行',
   accept: '到货验收与资产入库',
@@ -51,7 +48,6 @@ const titles: Record<Action, string> = {
 const name = ref('')
 const accountId = ref('')
 const accept = ref(true)
-const decision = ref<ReviewDecision>('approve')
 const result = ref<SchoolResult>('approved')
 const note = ref('')
 const reference = ref('')
@@ -144,8 +140,6 @@ function apply() {
     }
     case 'respondInvite':
       return emit('apply', { type, accept: accept.value })
-    case 'review':
-      return emit('apply', { type, decision: decision.value, note: note.value })
     case 'recordSchool':
       return emit('apply', {
         type,
@@ -196,8 +190,6 @@ function apply() {
 const submitLabel = computed(() => {
   if (props.busy) return '正在处理…'
   switch (props.action) {
-    case 'review':
-      return '提交审批意见'
     case 'recordSchool':
       return '保存登记'
     case 'respondInvite':
@@ -259,33 +251,11 @@ const submitLabel = computed(() => {
           请核对方案说明、选材与预算。确认后若再次修改方案，需要重新确认本版。
         </p>
         <p v-else-if="action === 'submit'">
-          提交后将锁定第 {{ proposal.revision }} 版并交由 {{ proposal.teacher }} 审批。审批退回后可继续修改并重新提交，每次提交与审批记录都会保留。
+          提交后将锁定第 {{ proposal.revision }} 版并作为正式申报版本，可导出正式采购申请 PDF。平台外学校审批完成后登记结果；被学校退回补正后可继续修改并重新提交，每次提交与登记记录都会保留。
         </p>
         <p v-else-if="action === 'archiveTopic'">
           归档后采购话题将从编辑与申报流程中移出，可在「已归档」筛选查看，历史版本与时间轴保留。
         </p>
-        <template v-else-if="action === 'review'">
-          <label class="field">
-            审批决定
-            <select v-model="decision">
-              <option value="approve">通过</option>
-              <option value="return">退回修改</option>
-              <option value="reject">驳回</option>
-            </select>
-          </label>
-          <label class="field">
-            审批意见
-            <textarea
-              v-model="note"
-              rows="4"
-              :required="decision !== 'approve'"
-              maxlength="1600"
-              placeholder="退回或驳回时请说明原因与修改要求。"
-            ></textarea>
-          </label>
-          <small v-if="decision === 'reject'">驳回后流程结束，需要修改时请选择「退回修改」。</small>
-          <small v-if="decision === 'approve'">通过后将以第 {{ proposal.revision }} 版锁定内容生成正式采购申请 PDF。</small>
-        </template>
         <template v-else-if="action === 'recordSchool'">
           <label class="field">
             学校结果
@@ -309,7 +279,7 @@ const submitLabel = computed(() => {
             批复意见或登记依据
             <textarea v-model="note" rows="3" maxlength="1600" required placeholder="依据学校实际批复手动登记。"></textarea>
           </label>
-          <small>平台外学校审批结果由申请人或负责老师手动登记；退回补正将重新进入修改、确认与申报流程。</small>
+          <small>平台外学校审批结果由申请人或负责老师手动登记；退回补正将重新进入修改、确认与正式申报流程。</small>
         </template>
         <template v-else-if="action === 'accept'">
           <p class="small">
@@ -411,9 +381,7 @@ const submitLabel = computed(() => {
         <button type="button" class="button" :disabled="busy" @click="emit('close')">取消</button>
         <button
           class="button"
-          :class="
-            action === 'removeInvite' || (action === 'review' && decision === 'reject') ? 'danger' : 'primary'
-          "
+          :class="action === 'removeInvite' ? 'danger' : 'primary'"
           :disabled="busy"
         >
           {{ submitLabel }}

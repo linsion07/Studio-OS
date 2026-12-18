@@ -28,7 +28,7 @@ from fastapi.responses import JSONResponse
 from . import domain
 from .domain import DomainError
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 PBKDF2_ITERATIONS = 210_000
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,40}$")
@@ -384,29 +384,8 @@ def _notify(conn: sqlite3.Connection, proposal: dict, event: dict, at: int) -> N
         send(
             [teacher_id],
             "approval",
-            "采购申报待审批",
-            f"{event['name']} 提交了「{title}」，申请金额 ¥{amount:.2f}，请审批。",
-        )
-    elif kind == "teacherApproved":
-        send(
-            [author_id, partner_id],
-            "approval",
-            "老师审批通过",
-            f"{event['name']} 通过了「{title}」，可生成正式采购申请 PDF 并登记学校审批结果。",
-        )
-    elif kind == "teacherReturned":
-        send(
-            [author_id, partner_id],
-            "approval",
-            "老师退回修改",
-            f"「{title}」被退回修改：{note}",
-        )
-    elif kind == "teacherRejected":
-        send(
-            [author_id, partner_id],
-            "approval",
-            "老师已驳回",
-            f"「{title}」被驳回：{note}",
+            "采购申报已提交",
+            f"{event['name']} 提交了「{title}」，申请金额 ¥{amount:.2f}，已锁定版本，可导出正式申请并登记学校结果。",
         )
     elif kind == "schoolApproved":
         send(
@@ -657,7 +636,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 continue
             if filter == "archived" and proposal["status"] != "archived":
                 continue
-            if filter == "review" and proposal["status"] != "submitted":
+            if filter == "review" and proposal["status"] not in ("submitted", "teacherApproved"):
                 continue
             if needle:
                 haystacks = (
@@ -864,30 +843,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 return {"locked": proposal, "approval": None, "draft": True}
             revision = proposal.get("submittedRevision")
             if revision is None:
-                raise DomainError("当前版本尚未经负责人老师审批通过")
+                raise DomainError("当前版本尚未提交锁定，无法导出正式文件")
             submission = conn.execute(
                 "SELECT document FROM topic_submissions WHERE topic_id=? AND revision=?",
                 (topic_id, revision),
             ).fetchone()
             if submission is None:
-                raise DomainError("当前版本尚未经负责人老师审批通过")
+                raise DomainError("当前版本尚未提交锁定，无法导出正式文件")
             locked = json.loads(submission["document"])
-            event_rows = conn.execute(
-                "SELECT document FROM topic_events WHERE topic_id=? ORDER BY version DESC",
-                (topic_id,),
-            ).fetchall()
-            approval = None
-            for event_row in event_rows:
-                candidate = json.loads(event_row["document"])
-                if (
-                    candidate.get("kind") == "teacherApproved"
-                    and candidate.get("revision") == revision
-                ):
-                    approval = candidate
-                    break
-            if approval is None:
-                raise DomainError("当前版本尚未经负责人老师审批通过")
-            return {"locked": locked, "approval": approval, "draft": False}
+            return {"locked": locked, "approval": None, "draft": False}
 
     @app.get("/api/notifications")
     def notifications(user: dict = Depends(current_user)) -> list[dict]:

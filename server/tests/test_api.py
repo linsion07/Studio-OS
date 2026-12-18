@@ -41,6 +41,7 @@ def material(**overrides):
         "unit": "块",
         "quantityMilli": 1500,
         "priceCents": 2555,
+        "purchaseChannel": "",
         "url": "",
         "image": "",
         "alternativeTo": "",
@@ -217,6 +218,7 @@ def test_create_permissions_validation_and_idempotency(client):
         (content(title="坏\x01标题"), "请检查必填字段及文本长度"),
         (content(tags=["x" * 25]), "标签最多 20 个，每个不超过 24 个字符"),
         (content(materials=[material(quantityMilli=0)]), "请核对材料数量和单价"),
+        (content(materials=[material(purchaseChannel="x" * 21)]), "请检查必填字段及文本长度"),
         (content(materials=[material(url="ftp://example.com")]), http_link_error),
         (content(materials=[material(url="https://user:pass@example.com")]), http_link_error),
         (content(materials=[material(url="not a url")]), "商品链接无效"),
@@ -236,7 +238,14 @@ def test_create_permissions_validation_and_idempotency(client):
         assert client.get(f"/api/topics/{tid}", headers=auth(a_tok)).status_code == 404
 
     materials = [
-        material(name="主材", quantityMilli=1500, priceCents=2555, id="  "),
+        material(
+            name="主材",
+            quantityMilli=1500,
+            priceCents=2555,
+            id="  ",
+            purchaseChannel="网购",
+            url="https://example.com/item/1",
+        ),
         material(
             name="备选",
             id="a",
@@ -246,6 +255,7 @@ def test_create_permissions_validation_and_idempotency(client):
             alternativeTo="m0",
         ),
     ]
+    del materials[1]["purchaseChannel"]
     body = create_body(
         teacher,
         author,
@@ -264,7 +274,10 @@ def test_create_permissions_validation_and_idempotency(client):
     assert proposal["submittedRevision"] is None
     assert proposal["content"]["tags"] == ["试制", "加工"]
     assert proposal["content"]["materials"][0]["id"] == "m0"
+    assert proposal["content"]["materials"][0]["purchaseChannel"] == "网购"
+    assert proposal["content"]["materials"][0]["url"] == "https://example.com/item/1"
     assert proposal["content"]["materials"][1]["alternativeTo"] == "m0"
+    assert proposal["content"]["materials"][1]["purchaseChannel"] == ""
     assert detail["events"][0]["kind"] == "created" and detail["eventCount"] == 1
 
     summary = client.get(
@@ -461,10 +474,19 @@ def test_collaboration_roles_invite_confirm_and_comments(client):
     assert detail["proposal"]["status"] == "submitted"
     assert detail["proposal"]["submittedRevision"] == 2
     teacher_notes = client.get("/api/notifications", headers=auth(t)).json()
-    assert any(n["title"] == "采购申报待审批" for n in teacher_notes)
+    assert any(n["title"] == "采购申报已提交" for n in teacher_notes)
+    removed_review = mutate(
+        client,
+        t,
+        tid,
+        detail["proposal"]["version"],
+        {"type": "review", "decision": "approve", "note": ""},
+        expect=400,
+    )
+    assert removed_review.json()["detail"] == "当前身份或状态不能执行此操作"
 
 
-def test_review_return_locked_snapshots_and_export_context(client):
+def test_submit_lock_snapshots_and_export_context(client):
     author, a = register(client, "author3", display="张三")
     teacher, t = register(client, "teacher3", role="teacher", display="王老师")
     tid, detail = create_topic(client, a, author, teacher, title="原始方案", purpose="加工底板")
@@ -475,10 +497,11 @@ def test_review_return_locked_snapshots_and_export_context(client):
     assert draft_ctx["locked"]["revision"] == 1
     formal = client.get(f"/api/topics/{tid}/export-context?draft=0", headers=auth(a))
     assert formal.status_code == 400
-    assert formal.json()["detail"] == "当前版本尚未经负责人老师审批通过"
+    assert formal.json()["detail"] == "当前版本尚未提交锁定，无法导出正式文件"
 
     detail = mutate(client, a, tid, detail["proposal"]["version"], {"type": "submit"}).json()
     version = detail["proposal"]["version"]
+    assert detail["proposal"]["status"] == "submitted"
     locked_save = mutate(
         client,
         a,
@@ -488,23 +511,36 @@ def test_review_return_locked_snapshots_and_export_context(client):
         expect=400,
     )
     assert locked_save.json()["detail"] == "当前身份或状态不能执行此操作"
-    mutate(client, a, tid, version, {"type": "review", "decision": "approve", "note": ""}, expect=403)
-    empty_return = mutate(
-        client, t, tid, version, {"type": "review", "decision": "return", "note": " "}, expect=400
+    removed_review = mutate(
+        client, t, tid, version, {"type": "review", "decision": "approve", "note": ""}, expect=400
     )
-    assert empty_return.json()["detail"] == "请检查必填字段及文本长度"
+    assert removed_review.json()["detail"] == "当前身份或状态不能执行此操作"
+    context = client.get(f"/api/topics/{tid}/export-context?draft=0", headers=auth(a)).json()
+    assert context["draft"] is False and context["approval"] is None
+    assert context["locked"]["revision"] == 1
+    assert context["locked"]["content"]["title"] == "原始方案"
 
-    detail = mutate(
-        client, t, tid, version, {"type": "review", "decision": "return", "note": "补充规格说明"}
+    returned = mutate(
+        client,
+        t,
+        tid,
+        version,
+        {
+            "type": "recordSchool",
+            "result": "returned",
+            "note": "补充规格说明",
+            "reference": "",
+            "decisionDate": "2026-12-15",
+        },
     ).json()
-    assert detail["proposal"]["status"] == "returned"
-    assert detail["proposal"]["revision"] == 2
-    assert detail["proposal"]["submittedRevision"] == 1
-    assert detail["proposal"]["authorConfirmed"] is False
-    assert detail["events"][0]["kind"] == "teacherReturned"
-    version = detail["proposal"]["version"]
+    assert returned["proposal"]["status"] == "returned"
+    assert returned["proposal"]["revision"] == 2
+    assert returned["proposal"]["submittedRevision"] == 1
+    assert returned["proposal"]["authorConfirmed"] is False
+    assert returned["events"][0]["kind"] == "schoolReturned"
+    version = returned["proposal"]["version"]
     assert any(
-        n["title"] == "老师退回修改"
+        n["title"] == "学校要求补正"
         for n in client.get("/api/notifications", headers=auth(a)).json()
     )
 
@@ -512,7 +548,7 @@ def test_review_return_locked_snapshots_and_export_context(client):
         f"/api/topics/{tid}/snapshot?revision=1&submitted=1", headers=auth(a)
     ).json()
     assert old["title"] == "原始方案"
-    revised = {**detail["proposal"]["content"], "title": "修订方案", "notes": "18mm 板材"}
+    revised = {**returned["proposal"]["content"], "title": "修订方案", "notes": "18mm 板材"}
     detail = mutate(client, a, tid, version, {"type": "save", "content": revised}).json()
     assert detail["proposal"]["revision"] == 3 and detail["proposal"]["status"] == "returned"
     version = detail["proposal"]["version"]
@@ -538,47 +574,44 @@ def test_review_return_locked_snapshots_and_export_context(client):
     detail = mutate(client, a, tid, version, {"type": "submit"}).json()
     version = detail["proposal"]["version"]
     assert detail["proposal"]["submittedRevision"] == 3
-    detail = mutate(
-        client, t, tid, version, {"type": "review", "decision": "approve", "note": "同意采购"}
-    ).json()
-    version = detail["proposal"]["version"]
-    assert detail["proposal"]["status"] == "teacherApproved"
+    assert detail["proposal"]["status"] == "submitted"
 
     context = client.get(f"/api/topics/{tid}/export-context?draft=0", headers=auth(a)).json()
-    assert context["draft"] is False
+    assert context["draft"] is False and context["approval"] is None
     assert context["locked"]["revision"] == 3
     assert context["locked"]["content"]["title"] == "修订方案"
-    assert context["approval"]["kind"] == "teacherApproved"
-    assert context["approval"]["note"] == "同意采购"
-    assert context["approval"]["revision"] == 3
 
     history = client.get(f"/api/topics/{tid}?eventPage=1", headers=auth(a)).json()
     kinds = [event["kind"] for event in history["events"]]
-    assert kinds[0] == "teacherApproved"
-    assert kinds.count("submitted") == 2 and "teacherReturned" in kinds
+    assert kinds[0] == "submitted"
+    assert kinds.count("submitted") == 2 and "schoolReturned" in kinds
+    assert "teacherApproved" not in kinds
     assert history["eventCount"] == detail["proposal"]["version"]
 
     tid2, rejected = create_topic(client, a, author, teacher, title="重复采购")
     rejected = mutate(client, a, tid2, 1, {"type": "confirm"}).json()
     rejected = mutate(client, a, tid2, rejected["proposal"]["version"], {"type": "submit"}).json()
     version2 = rejected["proposal"]["version"]
-    empty_reject = mutate(
-        client, t, tid2, version2, {"type": "review", "decision": "reject", "note": ""}, expect=400
-    )
-    assert empty_reject.json()["detail"] == "请检查必填字段及文本长度"
     rejected = mutate(
-        client, t, tid2, version2, {"type": "review", "decision": "reject", "note": "重复采购"}
+        client,
+        t,
+        tid2,
+        version2,
+        {
+            "type": "recordSchool",
+            "result": "rejected",
+            "note": "重复采购",
+            "reference": "校批〔2026〕2号",
+            "decisionDate": "2026-12-16",
+        },
     ).json()
-    version2 = rejected["proposal"]["version"]
-    assert rejected["proposal"]["status"] == "teacherRejected"
-    mutate(client, a, tid2, version2, {"type": "confirm"}, expect=400)
+    assert rejected["proposal"]["status"] == "schoolRejected"
     assert any(
-        n["title"] == "老师已驳回"
+        n["title"] == "学校未批准"
         for n in client.get("/api/notifications", headers=auth(a)).json()
     )
-    formal2 = client.get(f"/api/topics/{tid2}/export-context?draft=0", headers=auth(a))
-    assert formal2.status_code == 400
-    assert "尚未经负责人老师审批通过" in formal2.json()["detail"]
+    formal2 = client.get(f"/api/topics/{tid2}/export-context?draft=0", headers=auth(a)).json()
+    assert formal2["draft"] is False and formal2["locked"]["revision"] == 1
 
 
 def test_school_execution_acceptance_and_archive(client):
@@ -610,10 +643,6 @@ def test_school_execution_acceptance_and_archive(client):
     detail = mutate(client, p, tid, version, {"type": "confirm"}).json()
     version = detail["proposal"]["version"]
     detail = mutate(client, a, tid, version, {"type": "submit"}).json()
-    version = detail["proposal"]["version"]
-    detail = mutate(
-        client, t, tid, version, {"type": "review", "decision": "approve", "note": ""}
-    ).json()
     version = detail["proposal"]["version"]
 
     bad_date = mutate(
@@ -688,10 +717,6 @@ def test_school_execution_acceptance_and_archive(client):
     detail = mutate(client, p, tid, version, {"type": "confirm"}).json()
     version = detail["proposal"]["version"]
     detail = mutate(client, a, tid, version, {"type": "submit"}).json()
-    version = detail["proposal"]["version"]
-    detail = mutate(
-        client, t, tid, version, {"type": "review", "decision": "approve", "note": ""}
-    ).json()
     version = detail["proposal"]["version"]
     detail = mutate(
         client,
@@ -905,9 +930,6 @@ def test_list_filters_sync_and_notifications(client):
     paged = client.get("/api/topics?page=1&size=1", headers=auth(a)).json()
     assert paged["total"] == 2 and len(paged["items"]) == 1
 
-    detail1 = mutate(
-        client, t, tid1, detail1["proposal"]["version"], {"type": "review", "decision": "approve", "note": ""}
-    ).json()
     teacher_notes = client.get("/api/notifications", headers=auth(t)).json()
     assert teacher_notes and teacher_notes[0]["read"] is False
     other_read = client.post(f"/api/notifications/{teacher_notes[0]['id']}/read", headers=auth(a))

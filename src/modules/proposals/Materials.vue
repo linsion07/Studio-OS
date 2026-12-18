@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CopyPlus, ImagePlus, Plus, Trash2 } from 'lucide-vue-next'
+import { CopyPlus, ImagePlus, Plus, ShoppingCart, Trash2 } from 'lucide-vue-next'
 import Dialog from '../../ui/Dialog.vue'
-import { alternativesTotal, budget, money, quantityText, subtotal, type Content, type Material } from './api'
+import { alternativesTotal, budget, money, purchaseChannels, quantityText, subtotal, type Content, type Material } from './api'
 
 const props = defineProps<{ items: Material[]; editable: boolean }>()
 const emit = defineEmits<{ update: [items: Material[]]; processing: [active: boolean] }>()
@@ -67,7 +67,7 @@ function newId() {
   return 'm-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 }
 
-function add() {
+function add(channel = '') {
   emit('update', [
     ...props.items,
     {
@@ -78,6 +78,7 @@ function add() {
       unit: '件',
       quantityMilli: 1000,
       priceCents: 0,
+      purchaseChannel: channel,
       url: '',
       image: '',
       alternativeTo: '',
@@ -98,6 +99,7 @@ function addAlternative(primary: Material) {
       unit: primary.unit,
       quantityMilli: primary.quantityMilli,
       priceCents: 0,
+      purchaseChannel: primary.purchaseChannel,
       url: '',
       image: '',
       alternativeTo: primary.id,
@@ -185,25 +187,34 @@ async function photo(event: Event, item: Material) {
         <h2>材料与预算</h2>
         <small>备选商品不计入申请预算，用于价格与规格对比；预算按采用材料小计累加</small>
       </div>
-      <button
-        v-if="editable"
-        type="button"
-        class="button"
-        :disabled="items.length >= 60 || processing"
-        @click="add"
-      >
-        <Plus />添加材料
-      </button>
+      <div v-if="editable" class="row wrap">
+        <button
+          type="button"
+          class="button"
+          :disabled="items.length >= 60 || processing"
+          @click="add('网购')"
+        >
+          <ShoppingCart />添加网购
+        </button>
+        <button
+          type="button"
+          class="button"
+          :disabled="items.length >= 60 || processing"
+          @click="add()"
+        >
+          <Plus />添加材料
+        </button>
+      </div>
     </div>
     <p v-if="error" class="error material-error" role="alert">{{ error }}</p>
     <div v-if="!items.length" class="empty">
-      <strong>暂无材料</strong><span>添加名称、规格型号、数量、单价和商品链接，可为采用材料添加备选商品。</span>
+      <strong>暂无材料</strong><span>点击「添加网购」或「添加材料」，填写名称、规格型号、数量、单价，并可选填商品链接与参考图片。</span>
     </div>
     <div v-else class="table-wrap">
       <table class="materials-table">
         <thead>
           <tr>
-            <th scope="col">材料 / 规格 / 型号 / 商品链接</th>
+            <th scope="col">材料 / 规格 / 型号 / 采购方式 / 商品链接</th>
             <th scope="col">数量 · 单位</th>
             <th scope="col">单价</th>
             <th scope="col">小计</th>
@@ -222,6 +233,7 @@ async function photo(event: Event, item: Material) {
                 <span class="tag" :class="{ accent: !row.item.alternative, warn: row.item.alternative }">{{
                   row.item.alternative ? '备选' : '采用'
                 }}</span>
+                <span v-if="row.item.purchaseChannel" class="tag">{{ row.item.purchaseChannel }}</span>
                 <small v-if="row.item.alternative" class="ellip">
                   对应采用材料：{{ row.primary?.name || '未指定' }}
                 </small>
@@ -248,13 +260,24 @@ async function photo(event: Event, item: Material) {
                     maxlength="160"
                   />
                 </div>
-                <input
-                  v-model="row.item.url"
-                  :aria-label="'商品链接 ' + (row.index + 1)"
-                  placeholder="https:// 商品链接"
-                  maxlength="1500"
-                  type="url"
-                />
+                <div class="material-pair material-link-row">
+                  <select
+                    v-model="row.item.purchaseChannel"
+                    :aria-label="'采购方式 ' + (row.index + 1)"
+                  >
+                    <option value="">采购方式</option>
+                    <option v-for="channel in purchaseChannels" :key="channel" :value="channel">
+                      {{ channel }}
+                    </option>
+                  </select>
+                  <input
+                    v-model="row.item.url"
+                    :aria-label="'商品链接 ' + (row.index + 1)"
+                    placeholder="https:// 商品链接"
+                    maxlength="1500"
+                    type="url"
+                  />
+                </div>
                 <label v-if="row.item.alternative" class="row small material-target">
                   对应采用材料
                   <select v-model="row.item.alternativeTo" :aria-label="'对应采用材料 ' + (row.index + 1)">
@@ -270,6 +293,7 @@ async function photo(event: Event, item: Material) {
                 <small v-if="row.item.specification || row.item.model">
                   {{ [row.item.specification, row.item.model && '型号 ' + row.item.model].filter(Boolean).join(' · ') }}
                 </small>
+                <small v-if="row.item.purchaseChannel">采购方式：{{ row.item.purchaseChannel }}</small>
                 <small v-if="row.item.url" class="product-url" :title="row.item.url">{{ row.item.url }}</small>
               </div>
             </td>
@@ -436,7 +460,6 @@ async function photo(event: Event, item: Material) {
   gap: 5px;
 }
 .product-url {
-  user-select: all;
   word-break: break-all;
 }
 .material-fields {
@@ -452,6 +475,9 @@ async function photo(event: Event, item: Material) {
 }
 .material-target select {
   flex: 1;
+}
+.material-link-row{
+  grid-template-columns: 92px minmax(0,1fr);
 }
 .material-photo {
   display: grid;
@@ -489,8 +515,7 @@ async function photo(event: Event, item: Material) {
   cursor: pointer;
 }
 .photo-picker:focus-within {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
+  border-color: var(--accent-text);
 }
 .photo-picker input {
   position: absolute;

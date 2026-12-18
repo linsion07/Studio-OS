@@ -235,7 +235,7 @@ async function toggleDemo(next: boolean) {
         <h1>系统设置</h1>
         <p>管理账号与共享服务、学校与工作室信息、PDF 模板、外观与本地数据。</p>
       </div>
-      <span class="tag accent">v0.3.0</span>
+      <span class="tag accent">v0.4.0</span>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
@@ -265,7 +265,7 @@ async function toggleDemo(next: boolean) {
       </div>
       <div v-if="store.session" class="panel-body shared-auth-status">
         <p class="small muted">
-          登录凭据仅保存在本次应用运行内存中，关闭应用后需重新登录；账号权限、邀请、评论、审批与通知均由共享服务校验和记录。
+          登录凭据仅保存在本次应用运行内存中，关闭应用后需重新登录；账号权限、邀请、评论、申报与通知均由共享服务校验和记录。
         </p>
         <p v-if="syncInfo" class="tag good sync-info">{{ syncInfo }}</p>
         <p v-if="syncError" class="error" role="alert">{{ syncError }}</p>
@@ -307,7 +307,7 @@ async function toggleDemo(next: boolean) {
             角色
             <select v-model="role">
               <option value="member">普通成员（可发起话题、邀请协作者、验收）</option>
-              <option value="teacher">负责人老师（可审批与登记学校结果）</option>
+              <option value="teacher">负责人老师（可登记学校结果与导出）</option>
             </select>
           </label>
         </div>
@@ -321,7 +321,7 @@ async function toggleDemo(next: boolean) {
             <FileText />如何部署共享服务
           </button>
           <span class="small muted grow">
-            密码不会保存；登录后所有协作与审批操作都经过服务端权限校验。
+            密码不会保存；登录后所有协作与申报操作都经过服务端权限校验。
           </span>
         </div>
       </form>
@@ -448,14 +448,14 @@ async function toggleDemo(next: boolean) {
             <span class="tag">SQLite · 迁移 v3</span>
           </div>
           <div class="settings-row">
-            <span class="detail-label"><b>本机模式说明</b><small>未登录共享服务时，采购话题与审批仅存本机，角色切换为演练功能，不验证真实账号权限</small></span>
+            <span class="detail-label"><b>本机模式说明</b><small>未登录共享服务时，采购话题与学校结果登记仅存本机，角色切换为演练功能，不验证真实账号权限</small></span>
             <span class="tag warn">非多人协作</span>
           </div>
           <div class="settings-row">
-            <span class="detail-label"><b>共享服务数据</b><small>账号、话题、审批历史、评论与通知保存在服务端 SQLite，客户端按权限访问</small></span>
+            <span class="detail-label"><b>共享服务数据</b><small>账号、话题、申报历史、评论与通知保存在服务端 SQLite，客户端按权限访问</small></span>
             <span class="tag">FastAPI</span>
           </div>
-          <div class="settings-row"><b>应用版本</b><span class="tag">0.3.0</span></div>
+          <div class="settings-row"><b>应用版本</b><span class="tag">0.4.0</span></div>
         </section>
       </div>
     </div>
@@ -472,7 +472,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8765</code></pre>
           首次启动会自动创建 SQLite 数据库。生产部署请置于 HTTPS 反向代理之后，并配置强口令；界面只保存服务地址，登录 Token 仅驻留内存。
         </p>
         <p class="small muted">
-          使用流程：成员与老师分别注册账号 → 成员在「物料材料」创建话题并邀请一名同学（通过账号选择）→ 老师账号审批 → 成员登记学校结果、执行并验收 → 资产入库过滤重复。
+          使用流程：成员与老师分别注册账号 → 成员在「物料材料」创建话题并邀请一名同学（通过账号选择）→ 成员确认并提交正式申报 → 申请人或负责老师登记学校结果 → 执行、验收并入库（过滤重复）。
         </p>
       </div>
       <footer class="dialog-actions">

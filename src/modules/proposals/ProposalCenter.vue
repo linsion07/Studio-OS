@@ -49,7 +49,7 @@ let timer = 0
 const tabs: { key: TopicFilter; label: string }[] = [
   { key: 'all', label: '全部话题' },
   { key: 'favorite', label: '收藏' },
-  { key: 'review', label: '待审批' },
+  { key: 'review', label: '待登记学校结果' },
   { key: 'archived', label: '已归档' },
 ]
 
@@ -58,7 +58,7 @@ const demoRows = computed(() => {
   return store.demoTopics.filter((item) => {
     if (filter.value === 'favorite' && !item.favorite) return false
     if (filter.value === 'archived' && item.status !== 'archived') return false
-    if (filter.value === 'review' && item.status !== 'submitted') return false
+    if (filter.value === 'review' && !['submitted', 'teacherApproved'].includes(item.status)) return false
     if (!word) return true
     return [item.title, item.author, item.teacher, item.partner, item.applicationNo, item.category, item.tags.join(' ')]
       .join(' ')
@@ -120,7 +120,6 @@ watch(() => route.query.filter, applyRoute)
 watch(() => route.query.create, (value) => {
   if (value === '1') openCreate()
 })
-applyRoute()
 onBeforeUnmount(() => {
   clearTimeout(timer)
   ++request
@@ -276,6 +275,8 @@ async function createTopic() {
     createBusy.value = false
   }
 }
+
+applyRoute()
 </script>
 
 <template>
@@ -283,7 +284,7 @@ async function createTopic() {
     <header class="page-header">
       <div>
         <h1>物料材料</h1>
-        <p>话题式采购协作：记录想法、共同选材预算、正式申报、老师审批、登记学校结果、采购验收与资产入库。</p>
+        <p>话题式采购协作：记录想法、共同选材预算、正式申报、登记学校结果、采购验收与资产入库。</p>
       </div>
       <div class="row wrap">
         <button class="icon-button" :disabled="loading" aria-label="刷新话题列表" @click="load"><RefreshCw /></button>
@@ -423,7 +424,7 @@ async function createTopic() {
           :detail="
             query
               ? '请尝试其他标题、编号、成员、分类或标签。'
-              : '新建话题后记录背景、用途与预期成果，可邀请一名同学协作选材预算，再提交老师审批。'
+              : '新建话题后记录背景、用途与预期成果，可邀请一名同学协作选材预算，再提交正式申报。'
           "
         >
           <button v-if="!query" class="button primary" @click="openCreate"><Plus />新建采购话题</button>
@@ -491,11 +492,11 @@ async function createTopic() {
             </label>
             <label class="field">
               负责人老师姓名
-              <input v-model="form.teacher" maxlength="50" required placeholder="负责审批的老师" />
+              <input v-model="form.teacher" maxlength="50" required placeholder="负责登记与指导的老师" />
             </label>
           </template>
           <p class="small wide">
-            话题创建后进入独立详情页，可继续补充选材理由、预算说明、材料与备选商品，并邀请一名同学协同编辑与讨论。
+            话题创建后进入独立详情页，可继续补充选材理由、预算说明、材料与备选商品（支持网购商品链接与参考图片），并邀请一名同学协同编辑与讨论。
           </p>
           <p v-if="createError" class="error wide" role="alert">{{ createError }}</p>
         </fieldset>

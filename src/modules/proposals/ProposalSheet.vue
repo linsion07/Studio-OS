@@ -154,10 +154,9 @@ const canSubmit = computed(
 const canRespondInvite = computed(
   () => editable.value && role.value === 'partner' && proposal.value?.partner?.status === 'pending',
 )
-const canReview = computed(() => proposal.value?.status === 'submitted' && role.value === 'teacher')
 const canRecordSchool = computed(
   () =>
-    proposal.value?.status === 'teacherApproved' &&
+    ['submitted', 'teacherApproved'].includes(proposal.value?.status ?? '') &&
     (role.value === 'initiator' || role.value === 'teacher'),
 )
 const canStart = computed(() => proposal.value?.status === 'schoolApproved' && isMember.value)
@@ -165,7 +164,7 @@ const canAccept = computed(() => proposal.value?.status === 'executing' && isMem
 const canArchive = computed(() => proposal.value?.status === 'accepted' && isMember.value)
 const canExport = computed(() => !remote.value || role.value !== null)
 const formalAllowed = computed(() =>
-  ['teacherApproved', 'schoolApproved', 'schoolRejected', 'executing', 'accepted', 'archived'].includes(
+  ['submitted', 'teacherApproved', 'schoolApproved', 'schoolRejected', 'executing', 'accepted', 'archived'].includes(
     proposal.value?.status ?? '',
   ),
 )
@@ -174,9 +173,9 @@ const submitHint = computed(() => {
   if (!p) return ''
   if (p.partner?.status === 'pending') return '等待协作者响应邀请，或撤销邀请。'
   if (accepted.value && !p.partnerConfirmed) return '等待协作者确认当前版本。'
-  if (!p.authorConfirmed) return '发起人确认当前版本后可提交老师审批。'
+  if (!p.authorConfirmed) return '发起人确认当前版本后可提交正式申报。'
   if (!p.content.purpose.trim()) return '请先补充用途与目的。'
-  if (canSubmit.value) return '当前版本已满足提交条件，提交后将锁定版本。'
+  if (canSubmit.value) return '当前版本已满足提交条件，提交后将锁定版本并可导出正式 PDF。'
   return '需由发起人提交；当前为演练角色。'
 })
 const content = computed(() => (editing.value ? draft.value : (proposal.value?.content ?? draft.value)))
@@ -185,7 +184,7 @@ const dirty = computed(() => {
   const copy = { ...draft.value, tags: parseTags(tagText.value) }
   return JSON.stringify(copy) !== JSON.stringify(proposal.value.content)
 })
-const steps = ['准备与讨论', '确认与申报', '老师审批', '学校结果', '采购执行', '到货验收归档']
+const steps = ['准备与讨论', '确认与申报', '学校结果', '采购执行', '到货验收归档']
 const step = computed(() => {
   const p = proposal.value
   if (!p) return 0
@@ -195,17 +194,16 @@ const step = computed(() => {
     case 'teacherRejected':
       return p.authorConfirmed || p.partnerConfirmed ? 1 : 0
     case 'submitted':
-      return 2
     case 'teacherApproved':
     case 'schoolRejected':
-      return 3
+      return 2
     case 'schoolApproved':
     case 'executing':
-      return 4
+      return 3
     case 'accepted':
-      return 5
+      return 4
     case 'archived':
-      return 6
+      return 5
     default:
       return 0
   }
@@ -570,7 +568,7 @@ function closePdfPreview() {
             {{ proposal.applicationNo || proposal.id }} · 第 {{ proposal.revision }} 版 ·
             {{ moment(proposal.updatedAt) }} 更新
           </p>
-          <p v-else>采购话题准备、协同编辑、审批、采购执行与资产入库的完整流程。</p>
+          <p v-else>采购话题准备、协同编辑、正式申报、学校结果登记、采购执行与资产入库的完整流程。</p>
         </div>
         <span v-if="proposal" class="tag" :class="proposal.status">{{ statusLabels[proposal.status] }}</span>
       </div>
@@ -615,7 +613,7 @@ function closePdfPreview() {
       <span class="detail-label grow">
         <b>本机演练模式（非多人协作）</b>
         <small>
-          话题、审批与讨论保存在本机 SQLite；上方角色切换仅用于演练流程，不验证真实账号权限。真实多人协作请在「系统设置」登录共享 FastAPI 服务。
+          话题、讨论与学校结果登记保存在本机 SQLite；上方角色切换仅用于演练流程，不验证真实账号权限。真实多人协作请在「系统设置」登录共享 FastAPI 服务。
         </small>
       </span>
       <span class="tag warn">仅本机</span>
@@ -653,7 +651,7 @@ function closePdfPreview() {
             <div class="panel-head">
               <div>
                 <h2>编辑采购方案</h2>
-                <small>保存后生成新修订版本并清除当前确认；提交审批后退回修改可再次编辑。</small>
+                <small>保存后生成新修订版本并清除当前确认；学校退回补正后可再次编辑。</small>
               </div>
             </div>
             <fieldset class="proposal-copy form-grid" :disabled="busy">
@@ -960,7 +958,7 @@ function closePdfPreview() {
                     :disabled="busy || !canSubmit"
                     @click="prompt('submit')"
                   >
-                    <Send />提交老师审批
+                    <Send />提交正式申报
                   </button>
                   <small>{{ submitHint }}</small>
                   <button
@@ -974,21 +972,13 @@ function closePdfPreview() {
                   </button>
                 </template>
 
-                <template v-else-if="proposal.status === 'submitted'">
-                  <button v-if="canReview" class="button primary" type="button" :disabled="busy" @click="prompt('review')">
-                    <FileCheck2 />审批此版本
-                  </button>
-                  <small v-if="role === 'initiator'">已提交，等待负责人老师审批。审批结果会记录在时间轴中。</small>
-                  <small v-else-if="role === 'partner'">已提交，等待负责人老师审批。</small>
-                  <small v-else-if="role === 'teacher'">请核对锁定版本与预算后登记审批意见。</small>
-                  <small v-else>当前角色为只读，需负责人老师审批。</small>
-                </template>
-
-                <template v-else-if="proposal.status === 'teacherApproved'">
+                <template v-else-if="proposal.status === 'submitted' || proposal.status === 'teacherApproved'">
                   <button v-if="canRecordSchool" class="button primary" type="button" :disabled="busy" @click="prompt('recordSchool')">
                     登记学校审批结果
                   </button>
-                  <small>老师已审批通过。可导出正式采购申请 PDF，平台外学校审批完成后在此手动登记结果。</small>
+                  <small v-if="role === 'initiator' || role === 'teacher'">已提交并锁定第 {{ proposal.revision }} 版，可导出正式采购申请 PDF；平台外学校审批完成后在此登记结果。</small>
+                  <small v-else-if="role === 'partner'">已提交并锁定版本，等待登记学校审批结果。</small>
+                  <small v-else>当前角色为只读；已提交锁定，等待登记学校审批结果。</small>
                 </template>
 
                 <template v-else-if="proposal.status === 'schoolApproved'">
@@ -1013,10 +1003,10 @@ function closePdfPreview() {
                 </template>
 
                 <template v-else-if="proposal.status === 'archived'">
-                  <small>话题已归档，方案内容、审批记录与时间轴转为只读。</small>
+                  <small>话题已归档，方案内容与时间轴转为只读。</small>
                 </template>
                 <template v-else-if="proposal.status === 'teacherRejected'">
-                  <small>负责人老师已驳回本次申请，流程结束。可查看审批意见或归档话题。</small>
+                  <small>旧流程中负责人老师已驳回本次申请，流程结束。可查看历史意见。</small>
                 </template>
                 <template v-else-if="proposal.status === 'schoolRejected'">
                   <small>学校未批准本次采购申请，流程结束。可查看登记依据。</small>
@@ -1039,8 +1029,8 @@ function closePdfPreview() {
                     <Download />Word
                   </button>
                 </div>
-                <small v-if="formalAllowed">正式 PDF 基于负责人老师审批通过的锁定版本与审批意见生成，可预览、保存与打印。</small>
-                <small v-else>正式 PDF 需负责人老师审批通过后方可导出；当前可导出带「草稿」标注的文件。</small>
+                <small v-if="formalAllowed">正式 PDF 基于提交锁定的版本生成，可预览、保存与打印。</small>
+                <small v-else>正式 PDF 需提交锁定版本后方可导出；当前可导出带「草稿」标注的文件。</small>
                 <small v-if="formalSaved">已保存至 {{ formalSaved }}</small>
               </div>
             </template>
@@ -1059,7 +1049,7 @@ function closePdfPreview() {
               </div>
               <div class="row">
                 <span class="avatar">{{ (proposal.teacher || '师').slice(0, 1) }}</span>
-                <span class="detail-label grow"><b>{{ proposal.teacher }}</b><small>负责人老师 · 审批与退回权限</small></span>
+                <span class="detail-label grow"><b>{{ proposal.teacher }}</b><small>负责人老师 · 参与指导与登记学校结果</small></span>
               </div>
             </div>
           </section>
@@ -1144,7 +1134,7 @@ function closePdfPreview() {
         <template v-if="preview.content.budgetNote"><h3>预算说明</h3><p>{{ preview.content.budgetNote }}</p></template>
         <b>预算 ¥{{ money(budget(preview.content)) }}</b>
         <div v-for="(m, i) in preview.content.materials" :key="m.id || i" class="proposal-comment">
-          <b>{{ m.name }} {{ m.alternative ? '（备选）' : '（采用）' }}</b>
+          <b>{{ m.name }} {{ m.alternative ? '（备选）' : '（采用）' }}<template v-if="m.purchaseChannel"> · {{ m.purchaseChannel }}</template></b>
           <small>
             {{ [m.specification, m.model].filter(Boolean).join(' · ') || '无规格型号' }} ·
             {{ quantityText(m.quantityMilli) }} {{ m.unit }} × ¥{{ money(m.priceCents) }} = ¥{{ money(subtotal(m)) }}

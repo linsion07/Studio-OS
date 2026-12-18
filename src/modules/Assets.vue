@@ -383,7 +383,7 @@ const historyTime = (at: number) =>
     >
       <div v-if="confirmDelete" class="dialog-body">
         <p>确定删除「{{ asset.name }}」的资产档案？删除后不可恢复，历史入库记录将一并移除。</p>
-        <p class="small muted">如该资产由采购验收生成，仅删除本机资产记录，不影响采购话题与审批历史。</p>
+        <p class="small muted">如该资产由采购验收生成，仅删除本机资产记录，不影响采购话题与申报历史。</p>
       </div>
       <div v-else-if="demo" class="dialog-body asset-detail">
         <div class="detail-grid">

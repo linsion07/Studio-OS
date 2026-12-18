@@ -19,7 +19,7 @@ impl Services {
     pub fn new() -> reqwest::Result<Self> {
         Ok(Self {
             client: Client::builder()
-                .user_agent("Studio-OS/0.3.0")
+                .user_agent("Studio-OS/0.4.0")
                 .connect_timeout(Duration::from_secs(6))
                 .timeout(Duration::from_secs(18))
                 .redirect(reqwest::redirect::Policy::none())

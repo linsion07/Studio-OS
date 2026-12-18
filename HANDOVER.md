@@ -16,4 +16,5 @@
 - 修改话题状态机时同步更新 `src-tauri/src/proposals/model.rs` 与 `server/app/domain.py`，并运行双方测试。
 - 不得在日志、数据库、提交或导出中写入 GitHub Token、密码与敏感信息；共享服务令牌仅存内存。
 - 发布需保持 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 版本一致，并更新 `CHANGELOG.md`。
-- 当前环境的已知构建阻塞：无 GitHub 凭据无法推送/发布 Release；Linux 环境缺少 Windows MSVC/NSIS 工具链，Windows x64 EXE 需在 Windows 或 GitHub Actions 上构建。
+- 工作流：提交正式申报即锁定版本，不再包含老师审批步骤；旧 SQLite/共享数据中的 `teacherApproved` 继续视为待登记学校结果，`teacherRejected` 保留为历史终态。
+- 本地 Linux 环境可使用 `cargo-xwin` 与 NSIS 交叉构建 Windows x64 安装包：`npm run tauri -- build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis`；也可由 GitHub Actions 标签构建。

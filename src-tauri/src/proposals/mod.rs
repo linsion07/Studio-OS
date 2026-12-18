@@ -585,42 +585,12 @@ fn notify(tx: &Connection, proposal: &Proposal, event: &Event) -> rusqlite::Resu
             proposal,
             event,
             "approval",
-            "采购申报待审批",
+            "采购申报已提交",
             format!(
-                "{} 提交了「{}」，申请金额 ¥{:.2}，请审批。",
+                "{} 提交了「{}」，申请金额 ¥{:.2}，已锁定版本，可导出正式申请并登记学校结果。",
                 event.name, title, amount
             ),
             "teacher",
-        )?,
-        "teacherApproved" => add_notice(
-            tx,
-            proposal,
-            event,
-            "approval",
-            "老师审批通过",
-            format!(
-                "{} 通过了「{}」，可生成正式采购申请 PDF 并登记学校审批结果。",
-                event.name, title
-            ),
-            "initiator",
-        )?,
-        "teacherReturned" => add_notice(
-            tx,
-            proposal,
-            event,
-            "approval",
-            "老师退回修改",
-            format!("「{}」被退回修改：{}", title, event.note),
-            "initiator",
-        )?,
-        "teacherRejected" => add_notice(
-            tx,
-            proposal,
-            event,
-            "approval",
-            "老师已驳回",
-            format!("「{}」被驳回：{}", title, event.note),
-            "initiator",
         )?,
         "schoolApproved" => add_notice(
             tx,
@@ -852,53 +822,50 @@ pub struct ExportContext {
     pub draft: bool,
 }
 
+fn export_context(
+    db: &Connection,
+    id: &str,
+    draft: bool,
+) -> rusqlite::Result<Result<ExportContext, &'static str>> {
+    let Some(proposal) = load(db, id)? else {
+        return Ok(Err("话题不存在"));
+    };
+    if draft {
+        return Ok(Ok(ExportContext {
+            locked: proposal,
+            approval: None,
+            draft: true,
+        }));
+    }
+    let Some(revision) = proposal.submitted_revision else {
+        return Ok(Err("当前版本尚未提交锁定，无法导出正式文件"));
+    };
+    let locked: Option<Proposal> = db
+        .query_row(
+            "SELECT document FROM proposal_submissions WHERE proposal_id=?1 AND revision=?2",
+            params![id, revision],
+            |r| decode(r.get(0)?),
+        )
+        .optional()?;
+    let Some(locked) = locked else {
+        return Ok(Err("当前版本尚未提交锁定，无法导出正式文件"));
+    };
+    Ok(Ok(ExportContext {
+        locked,
+        approval: None,
+        draft: false,
+    }))
+}
+
 #[tauri::command]
 pub async fn proposal_export_context(
     db: State<'_, Database>,
     id: String,
     draft: Option<bool>,
 ) -> Result<ExportContext, String> {
-    db.run(move |db| {
-        let proposal = load(db, &id)?.ok_or(rusqlite::Error::InvalidQuery)?;
-        if draft.unwrap_or(false) {
-            return Ok(Ok(ExportContext {
-                locked: proposal,
-                approval: None,
-                draft: true,
-            }));
-        }
-        let revision = proposal
-            .submitted_revision
-            .ok_or(rusqlite::Error::InvalidQuery)?;
-        let locked: Proposal = db
-            .query_row(
-                "SELECT document FROM proposal_submissions WHERE proposal_id=?1 AND revision=?2",
-                params![id, revision],
-                |r| decode(r.get(0)?),
-            )
-            .optional()?
-            .ok_or(rusqlite::Error::InvalidQuery)?;
-        let approval: Option<Event> = db
-            .query_row(
-                "SELECT document FROM proposal_events
-                 WHERE proposal_id=?1 AND kind='teacherApproved'
-                   AND json_extract(document,'$.revision')=?2
-                 ORDER BY version DESC LIMIT 1",
-                params![id, revision],
-                |r| decode(r.get(0)?),
-            )
-            .optional()?;
-        let Some(approval) = approval else {
-            return Ok(Err("当前版本尚未经负责人老师审批通过"));
-        };
-        Ok(Ok(ExportContext {
-            locked,
-            approval: Some(approval),
-            draft: false,
-        }))
-    })
-    .await?
-    .map_err(str::to_string)
+    db.run(move |db| export_context(db, &id, draft.unwrap_or(false)))
+        .await?
+        .map_err(str::to_string)
 }
 
 #[tauri::command]
@@ -1033,9 +1000,11 @@ mod tests {
         apply(
             3,
             Role::Teacher,
-            Change::Review {
-                decision: model::ReviewDecision::Return,
+            Change::RecordSchool {
+                result: model::SchoolResult::Returned,
                 note: "补充规格".into(),
+                reference: String::new(),
+                decision_date: "2026-12-15".into(),
             },
         )
         .unwrap();
@@ -1064,7 +1033,7 @@ mod tests {
     }
 
     #[test]
-    fn export_context_requires_teacher_approval_and_marks_draft() {
+    fn export_context_requires_submitted_snapshot_and_marks_draft() {
         let mut conn = setup();
         let original = content();
         let apply = |conn: &mut Connection, version, role, change| {
@@ -1092,16 +1061,16 @@ mod tests {
         )
         .unwrap();
         apply(&mut conn, 1, Role::Initiator, Change::Confirm).unwrap();
+        let draft = export_context(&conn, "export", true).unwrap().unwrap();
+        assert!(draft.draft);
+        assert_eq!(draft.locked.revision, 1);
+        assert!(draft.approval.is_none());
+        assert!(export_context(&conn, "export", false).unwrap().is_err());
         apply(&mut conn, 2, Role::Initiator, Change::Submit).unwrap();
-        // Draft context works before approval.
-        let draft = conn
-            .query_row(
-                "SELECT document FROM proposal_submissions WHERE proposal_id='export' AND revision=1",
-                [],
-                |r| decode::<Proposal>(r.get(0)?),
-            )
-            .unwrap();
-        assert_eq!(draft.revision, 1);
+        let formal = export_context(&conn, "export", false).unwrap().unwrap();
+        assert!(!formal.draft);
+        assert_eq!(formal.locked.revision, 1);
+        assert!(formal.approval.is_none());
         let approval_count: i64 = conn
             .query_row(
                 "SELECT count(*) FROM proposal_events WHERE proposal_id='export' AND kind='teacherApproved'",
@@ -1110,29 +1079,8 @@ mod tests {
             )
             .unwrap();
         assert_eq!(approval_count, 0);
-        apply(
-            &mut conn,
-            3,
-            Role::Teacher,
-            Change::Review {
-                decision: model::ReviewDecision::Approve,
-                note: "同意采购".into(),
-            },
-        )
-        .unwrap();
-        let approval: Event = conn
-            .query_row(
-                "SELECT document FROM proposal_events
-                 WHERE proposal_id='export' AND kind='teacherApproved'
-                   AND json_extract(document,'$.revision')=1",
-                [],
-                |r| decode(r.get(0)?),
-            )
-            .unwrap();
-        assert_eq!(approval.revision, 1);
-        assert_eq!(approval.note, "同意采购");
         let current = load(&conn, "export").unwrap().unwrap();
-        assert_eq!(current.status, Status::TeacherApproved);
+        assert_eq!(current.status, Status::Submitted);
     }
 
     #[test]
@@ -1147,6 +1095,7 @@ mod tests {
             unit: "块".into(),
             quantity_milli: 2000,
             price_cents: 5000,
+            purchase_channel: "网购".into(),
             url: String::new(),
             image: String::new(),
             alternative_to: String::new(),
@@ -1160,6 +1109,7 @@ mod tests {
             unit: "卷".into(),
             quantity_milli: 3000,
             price_cents: 2500,
+            purchase_channel: String::new(),
             url: String::new(),
             image: String::new(),
             alternative_to: String::new(),
@@ -1215,16 +1165,6 @@ mod tests {
         apply(
             &mut conn,
             3,
-            Role::Teacher,
-            Change::Review {
-                decision: model::ReviewDecision::Approve,
-                note: String::new(),
-            },
-        )
-        .unwrap();
-        apply(
-            &mut conn,
-            4,
             Role::Initiator,
             Change::RecordSchool {
                 result: model::SchoolResult::Approved,
@@ -1234,10 +1174,10 @@ mod tests {
             },
         )
         .unwrap();
-        apply(&mut conn, 5, Role::Initiator, Change::Start).unwrap();
+        apply(&mut conn, 4, Role::Initiator, Change::Start).unwrap();
         let detail = apply(
             &mut conn,
-            6,
+            5,
             Role::Initiator,
             Change::Accept {
                 note: "到货验收".into(),
@@ -1295,7 +1235,7 @@ mod tests {
         // Archiving finishes the flow and a stale/duplicate acceptance is rejected.
         apply(
             &mut conn,
-            7,
+            6,
             Role::Initiator,
             Change::Archive {
                 note: "验收入库完成".into(),
@@ -1304,7 +1244,7 @@ mod tests {
         .unwrap();
         assert!(apply(
             &mut conn,
-            7,
+            6,
             Role::Initiator,
             Change::Accept {
                 note: String::new(),

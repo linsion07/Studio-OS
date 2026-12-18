@@ -6,7 +6,7 @@ function daysAgo(days: number) {
 }
 
 const sampleSpecs: Array<[string, string, string, string, number, number, string, string]> = [
-  ['Studio OS 桌面前端', '代码仓库', 'TypeScript / Tauri 2 / Vue 3', 'v0.3.0', 1, 0, 'Git 仓库 / studio-os', '在库'],
+  ['Studio OS 桌面前端', '代码仓库', 'TypeScript / Tauri 2 / Vue 3', 'v0.4.0', 1, 0, 'Git 仓库 / studio-os', '在库'],
   ['Atlas 基础组件库', '组件库', 'Vue 3 组件与设计令牌', '1.2.0', 1, 0, '内部 Git / atlas-ui', '使用中'],
   ['焊接工艺与安全手册', '技术文档', 'PDF / Markdown', '2026.1', 1, 0, '工作室知识库', '在库'],
   ['ESP32-S3 开发板', '开发板', '双核 240MHz / WiFi / 8MB PSRAM', 'ESP32-S3-DevKitC', 6, 2, '2026-11 采购申请', '在库'],

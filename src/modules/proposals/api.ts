@@ -22,6 +22,7 @@ export interface Material {
   unit: string
   quantityMilli: number
   priceCents: number
+  purchaseChannel: string
   url: string
   image: string
   alternativeTo: string
@@ -128,7 +129,6 @@ export interface Queue {
   total: number
 }
 
-export type ReviewDecision = 'approve' | 'return' | 'reject'
 export type SchoolResult = 'approved' | 'returned' | 'rejected'
 export type TopicFilter = 'all' | 'favorite' | 'archived' | 'review'
 
@@ -154,7 +154,6 @@ export type Change =
   | { type: 'rate'; score: number; body: string }
   | { type: 'confirm' }
   | { type: 'submit' }
-  | { type: 'review'; decision: ReviewDecision; note: string }
   | { type: 'recordSchool'; result: SchoolResult; note: string; reference: string; decisionDate: string }
   | { type: 'updateLinks'; links: Links }
   | { type: 'start' }
@@ -202,6 +201,7 @@ export function normalizeContent(raw: Partial<Content> | undefined | null): Cont
       unit: item.unit ?? '件',
       quantityMilli: typeof item.quantityMilli === 'number' ? item.quantityMilli : 1000,
       priceCents: typeof item.priceCents === 'number' ? item.priceCents : 0,
+      purchaseChannel: item.purchaseChannel ?? '',
       url: item.url ?? '',
       image: item.image ?? '',
       alternativeTo: item.alternativeTo ?? '',
@@ -270,7 +270,7 @@ export const roleLabels: Record<Role, string> = {
 export const statusLabels: Record<Status, string> = {
   draft: '草稿',
   returned: '待修改',
-  submitted: '待老师审批',
+  submitted: '待登记学校结果',
   teacherApproved: '待登记学校结果',
   teacherRejected: '已驳回',
   schoolApproved: '学校已批准',
@@ -279,6 +279,7 @@ export const statusLabels: Record<Status, string> = {
   accepted: '已验收待归档',
   archived: '已归档',
 }
+export const purchaseChannels = ['网购', '线下采购', '其他']
 export const topicCategories = ['电子元器件', '设备工具', '实验耗材', '板材与结构件', '软件与数据', '办公与文档', '其他']
 
 export const eventLabels: Record<string, string> = {
@@ -294,9 +295,9 @@ export const eventLabels: Record<string, string> = {
   rating: '提交评价',
   confirmed: '确认当前版本',
   submitted: '正式申报并锁定版本',
-  teacherApproved: '负责人老师审批通过',
-  teacherReturned: '负责人老师退回修改',
-  teacherRejected: '负责人老师驳回',
+  teacherApproved: '负责人老师审批通过（旧流程）',
+  teacherReturned: '负责人老师退回修改（旧流程）',
+  teacherRejected: '负责人老师驳回（旧流程）',
   schoolApproved: '登记学校批准',
   schoolReturned: '登记学校退回补正',
   schoolRejected: '登记学校未批准',
