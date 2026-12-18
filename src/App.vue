@@ -41,7 +41,7 @@ const sections = [
     title: '工作空间',
     items: [
       { name: 'overview', title: '综合工作台', icon: LayoutDashboard },
-      { name: 'materials', title: '物料材料', icon: ClipboardList },
+      { name: 'materials', title: '物料申报', icon: ClipboardList },
       { name: 'assets', title: '资产管理', icon: Archive },
       { name: 'messages', title: '消息中心', icon: MessageSquare },
     ],
@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
           <span>
             <b class="ellip">{{ roleText }}</b>
             <small>
-              {{ store.settings.demo ? '演示模式 · v0.4.0' : store.session ? '共享协作 · v0.4.0' : '本机 SQLite · v0.4.0' }}
+              {{ store.settings.demo ? '演示模式 · v0.5.0' : store.session ? '共享协作 · v0.5.0' : '本机 SQLite · v0.5.0' }}
             </small>
           </span>
         </RouterLink>

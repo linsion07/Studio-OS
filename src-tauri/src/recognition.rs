@@ -27,10 +27,10 @@ fn config() -> Result<Value, String> {
 }
 #[tauri::command]
 pub async fn model_profile(update: Option<Value>) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move||{
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value,String> {
  let mut c=config()?;
  if let Some(v)=update{
- if v.is_null()||v["clear"]==true {let _=profile()?.delete_credential().or_else(|e|if matches!(e,keyring::Error::NoEntry){Ok(())}else{Err(e)}).map_err(|_|"无法清除凭据")?;return Ok(json!({}))}
+ if v.is_null()||v["clear"]==true {profile()?.delete_credential().or_else(|e|if matches!(e,keyring::Error::NoEntry){Ok(())}else{Err(e)}).map_err(|_|"无法清除凭据")?;return Ok(json!({}))}
  let base=v["base"].as_str().unwrap_or("").trim().trim_end_matches('/');
  endpoint(base)?;
  let model=v["model"].as_str().unwrap_or("").trim();

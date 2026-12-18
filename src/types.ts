@@ -39,6 +39,8 @@ export interface Asset {
 
 export interface Settings {
   id: 'studio'
+  applicant?:string
+  department?:string
   studio: string
   school: string
   logo: string

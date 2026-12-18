@@ -1,1128 +1,969 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { ref, computed, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import {
   ArrowLeft,
   Check,
-  ChevronRight,
-  Cloud,
-  Download,
-  FileCheck2,
-  FileText,
-  History,
-  Laptop,
-  LockKeyhole,
-  MessageSquare,
-  PencilLine,
+  Plus,
+  ScanLine,
+  Undo2,
+  Redo2,
+  Ellipsis,
   RefreshCw,
-  Save,
-  Send,
-  Star,
+  ChevronRight,
+  MessageSquare,
+  History,
+  FileText,
   UserPlus,
 } from 'lucide-vue-next'
-import { useWorkspace } from '../../store'
 import Dialog from '../../ui/Dialog.vue'
 import Pager from '../../ui/Pager.vue'
-import type { Asset, AssetHistoryEntry } from '../../types'
-import { categoryKind, quantityText } from '../../types'
-import DecisionDialog, { type Action } from './DecisionDialog.vue'
-import Materials from './Materials.vue'
-import PdfPreviewDialog from './PdfPreviewDialog.vue'
+import { useWorkspace } from '../../store'
+import type { SharedUser } from '../../shared'
 import { useProposalRepository } from './repository'
 import {
+  normalizeContent,
   budget,
-  alternativesTotal,
-  changeTypeLabels,
+  subtotal,
+  money,
+  topicCategories,
+  moment,
   eventLabels,
   inviteLabels,
-  money,
-  moment,
-  roleLabels,
   statusLabels,
-  subtotal,
-  topicCategories,
   type Change,
-  type Content,
   type Detail,
-  type Event as ProposalEvent,
-  type ExportFormat,
-  type InboundItem,
-  type Proposal,
   type Role,
+  type Material,
+  type Content,
+  type Event as Log,
 } from './api'
-
+import { blank, issues } from './plan'
+import { cache } from './cache'
+import Materials from './Materials.vue'
+import ImportGoods from './ImportGoods.vue'
+import PdfPreviewDialog from './PdfPreviewDialog.vue'
+import './proposals.css'
+import './flow.css'
 const props = defineProps<{ id: string }>()
-const store = useWorkspace()
-const repo = useProposalRepository()
-const router = useRouter()
-const remote = computed(() => Boolean(store.session))
-const detail = shallowRef<Detail>()
-const proposal = computed(() => detail.value?.proposal)
-const loading = ref(false)
-const busy = ref(false)
-const processing = ref(false)
-const error = ref('')
-const action = ref<Action>()
-const localRole = ref<Role>('initiator')
-const eventPage = ref(1)
-const section = ref<'details' | 'discussion' | 'timeline'>('details')
-const editing = ref(false)
-const draft = ref<Content>(blankContent())
-const tagText = ref('')
-const reply = shallowRef<ProposalEvent>()
-const message = ref('')
-const score = ref(0)
-const preview = shallowRef<{ content: Content; revision: number; submitted: boolean }>()
-const savedPath = ref('')
-const formalSaved = ref('')
-const exportError = ref('')
-const savingExport = ref(false)
-const pdfPreview = shallowRef<{
-  title: string
-  filename: string
-  draft: boolean
-  pages: string[]
-  bytes: Uint8Array
-}>()
-
-function blankContent(): Content {
-  return {
-    title: '',
-    purpose: '',
-    necessity: '',
-    selectionRationale: '',
-    budgetNote: '',
-    notes: '',
-    category: topicCategories[0],
-    tags: [],
-    favorite: false,
-    projectId: '',
-    materials: [],
-  }
+const store = useWorkspace(),
+  repo = useProposalRepository(),
+  router = useRouter()
+const scope =
+  (store.session ? store.session.baseUrl + '|' + store.session.user.id : 'local') + '|' + props.id
+const detail = shallowRef<Detail>(),
+  p = computed(() => detail.value?.proposal)
+const localRole = ref<Role>('initiator'),
+  role = computed<Role>(() => {
+    if (!store.session) return localRole.value
+    const id = store.session.user.id
+    return p.value?.authorId === id
+      ? 'initiator'
+      : p.value?.partner?.accountId === id
+        ? 'partner'
+        : 'teacher'
+  })
+const owner = computed(() => role.value === 'initiator'),
+  accepted = computed(() => p.value?.partner?.status === 'accepted')
+const editing = computed(() => ['draft', 'returned'].includes(p.value?.status || ''))
+const member = computed(() => owner.value || (role.value === 'partner' && accepted.value))
+const writable = computed(() => editing.value && member.value)
+const confirmed = computed(() =>
+  role.value === 'initiator' ? p.value?.authorConfirmed : p.value?.partnerConfirmed,
+)
+const ready = computed(() => p.value?.authorConfirmed && (!accepted.value || p.value?.partnerConfirmed))
+const draft = ref<Content>(normalizeContent({})),
+  step = ref(0),
+  stages = ['提出想法', '选择材料', '方案确认', '生成 PDF']
+const busy = ref(false),
+  saving = ref(false),
+  error = ref(''),
+  modal = ref(''),
+  page = ref(1),
+  materials = ref<InstanceType<typeof Materials>>()
+const undo = ref<string[]>([]),
+  redo = ref<string[]>([]),
+  removed = ref(false),
+  conflict = ref(''),
+  feedback = ref('')
+const raw = () => JSON.stringify(draft.value)
+let previous = '',
+  timer = 0,
+  removeTimer = 0,
+  initial = true,
+  active = true,
+  pending: Promise<boolean> | undefined,
+  checkpoint = 0
+const dirty = computed(() => !!p.value && raw() !== JSON.stringify(p.value.content))
+const warnings = computed(() => issues(draft.value))
+const chosen = computed(() => draft.value.materials.filter((m) => !m.alternative))
+const signature = computed(() => !dirty.value && confirmed.value)
+function reset(s: string) {
+  previous = s
+  draft.value = JSON.parse(s)
 }
-
-function parseTags(raw: string) {
-  return Array.from(
-    new Set(
-      raw
-        .split(/[,，;；\s]+/)
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-    ),
-  ).slice(0, 20)
+function backup() {
+  if (!p.value || conflict.value) return
+  const data = dirty.value ? { base: p.value.revision, body: raw() } : null
+  void cache(scope, data).catch(() => (error.value = '本机恢复空间不足，请保存后再退出'))
 }
-
-const remoteRole = computed<Role | null>(() => {
-  const p = proposal.value
-  const user = store.session?.user
-  if (!p || !user) return null
-  if (p.authorId && p.authorId === user.id) return 'initiator'
-  if (p.partner?.accountId && p.partner.accountId === user.id) return 'partner'
-  if (p.teacherId && p.teacherId === user.id) return 'teacher'
-  return null
-})
-const role = computed<Role | null>(() => (remote.value ? remoteRole.value : localRole.value))
-const accepted = computed(() => proposal.value?.partner?.status === 'accepted')
-const editable = computed(() => ['draft', 'returned'].includes(proposal.value?.status ?? 'draft'))
-const isMember = computed(
-  () => role.value === 'initiator' || (role.value === 'partner' && accepted.value),
-)
-const canEdit = computed(() => editable.value && isMember.value)
-const canFavorite = computed(() => Boolean(proposal.value) && isMember.value && !editing.value)
-const canPost = computed(
-  () => Boolean(proposal.value) && proposal.value?.status !== 'archived' && isMember.value && !editing.value,
-)
-const canConfirm = computed(
-  () =>
-    editable.value &&
-    isMember.value &&
-    !isConfirmed.value &&
-    proposal.value?.partner?.status !== 'pending',
-)
-const isConfirmed = computed(() =>
-  role.value === 'partner' ? proposal.value?.partnerConfirmed : proposal.value?.authorConfirmed,
-)
-const canSubmit = computed(
-  () =>
-    role.value === 'initiator' &&
-    Boolean(proposal.value?.authorConfirmed) &&
-    (!accepted.value || Boolean(proposal.value?.partnerConfirmed)) &&
-    proposal.value?.partner?.status !== 'pending',
-)
-const canRespondInvite = computed(
-  () => editable.value && role.value === 'partner' && proposal.value?.partner?.status === 'pending',
-)
-const canRecordSchool = computed(
-  () =>
-    ['submitted', 'teacherApproved'].includes(proposal.value?.status ?? '') &&
-    (role.value === 'initiator' || role.value === 'teacher'),
-)
-const canStart = computed(() => proposal.value?.status === 'schoolApproved' && isMember.value)
-const canAccept = computed(() => proposal.value?.status === 'executing' && isMember.value)
-const canArchive = computed(() => proposal.value?.status === 'accepted' && isMember.value)
-const canExport = computed(() => !remote.value || role.value !== null)
-const formalAllowed = computed(() =>
-  ['submitted', 'teacherApproved', 'schoolApproved', 'schoolRejected', 'executing', 'accepted', 'archived'].includes(
-    proposal.value?.status ?? '',
-  ),
-)
-const submitHint = computed(() => {
-  const p = proposal.value
-  if (!p) return ''
-  if (p.partner?.status === 'pending') return '等待协作者响应邀请，或撤销邀请。'
-  if (accepted.value && !p.partnerConfirmed) return '等待协作者确认当前版本。'
-  if (!p.authorConfirmed) return '发起人确认当前版本后可提交正式申报。'
-  if (!p.content.purpose.trim()) return '请先补充用途与目的。'
-  if (canSubmit.value) return '当前版本已满足提交条件，提交后将锁定版本并可导出正式 PDF。'
-  return '需由发起人提交；当前为演练角色。'
-})
-const content = computed(() => (editing.value ? draft.value : (proposal.value?.content ?? draft.value)))
-const dirty = computed(() => {
-  if (!editing.value || !proposal.value) return false
-  const copy = { ...draft.value, tags: parseTags(tagText.value) }
-  return JSON.stringify(copy) !== JSON.stringify(proposal.value.content)
-})
-const steps = ['准备与讨论', '确认与申报', '学校结果', '采购执行', '到货验收归档']
-const step = computed(() => {
-  const p = proposal.value
-  if (!p) return 0
-  switch (p.status) {
-    case 'draft':
-    case 'returned':
-    case 'teacherRejected':
-      return p.authorConfirmed || p.partnerConfirmed ? 1 : 0
-    case 'submitted':
-    case 'teacherApproved':
-    case 'schoolRejected':
-      return 2
-    case 'schoolApproved':
-    case 'executing':
-      return 3
-    case 'accepted':
-      return 4
-    case 'archived':
-      return 5
-    default:
-      return 0
-  }
-})
-const events = computed(() => detail.value?.events ?? [])
-const discussion = computed(() => events.value.filter((event) => ['comment', 'rating'].includes(event.kind)))
-const lastFeedback = computed(() =>
-  events.value.find((event) =>
-    [
-      'teacherReturned',
-      'teacherRejected',
-      'teacherApproved',
-      'schoolReturned',
-      'schoolRejected',
-      'schoolApproved',
-      'accepted',
-      'archived',
-    ].includes(event.kind),
-  ),
-)
-const latestEvents = computed(() => events.value.slice(0, 3))
-const conversationAllowed = computed(() => Boolean(proposal.value) && proposal.value?.status !== 'archived')
-
-function leave() {
-  if (busy.value || processing.value) return false
-  return !dirty.value || window.confirm('当前修改尚未保存，确定离开吗？')
-}
-onBeforeRouteUpdate(leave)
-onBeforeRouteLeave(leave)
-
-let request = 0
-async function load(page = 1) {
-  if (!props.id) return
-  const key = ++request
-  loading.value = true
-  error.value = ''
-  try {
-    const result = await repo.value.read(props.id, page)
-    if (key !== request) return
-    detail.value = result
-    eventPage.value = page
-  } catch (cause) {
-    if (key === request) error.value = cause instanceof Error ? cause.message : String(cause)
-  } finally {
-    if (key === request) loading.value = false
-  }
-}
-
 watch(
-  () => props.id,
+  draft,
   () => {
-    detail.value = undefined
-    editing.value = false
-    action.value = undefined
-    pdfPreview.value = undefined
-    preview.value = undefined
-    error.value = ''
-    savedPath.value = ''
-    formalSaved.value = ''
-    exportError.value = ''
-    localRole.value = 'initiator'
-    section.value = 'details'
-    eventPage.value = 1
-    void load()
-  },
-  { immediate: true },
-)
-watch(
-  () => store.session?.token,
-  () => {
-    detail.value = undefined
-    editing.value = false
-    void load()
-  },
-)
-
-function back() {
-  void router.push({ name: 'materials' })
-}
-function edit() {
-  if (!proposal.value || !canEdit.value) return
-  draft.value = structuredClone(proposal.value.content)
-  tagText.value = proposal.value.content.tags.join(' ')
-  editing.value = true
-  section.value = 'details'
-  error.value = ''
-}
-function cancelEdit() {
-  if (!leave()) return
-  editing.value = false
-  error.value = ''
-}
-function prompt(which: Action) {
-  error.value = ''
-  action.value = which
-}
-function closeAction() {
-  action.value = undefined
-  error.value = ''
-}
-function switchRole(next: Role) {
-  if (remote.value || busy.value || editing.value || next === localRole.value) return
-  localRole.value = next
-  message.value = ''
-  reply.value = undefined
-  score.value = 0
-  error.value = ''
-}
-function toggleFavorite() {
-  if (!proposal.value || !canFavorite.value || busy.value) return
-  void mutate({ type: 'favorite', favorite: !proposal.value.content.favorite })
-}
-
-async function applyInboundLocally(p: Proposal, items: InboundItem[]) {
-  const now = Date.now()
-  const actor = store.session?.user.displayName ?? p.author
-  for (const item of items) {
-    if (item.mode === 'skip') continue
-    const material = p.content.materials[item.materialIndex]
-    if (!material) continue
-    const quantity = item.quantityMilli > 0 ? item.quantityMilli : material.quantityMilli
-    if (item.mode === 'new') {
-      const key = `${p.id}:${item.materialIndex}`
-      const id = `asset-${p.id}-${item.materialIndex}`
-      if (store.assets.some((asset) => asset.id === id || asset.inboundKey === key)) continue
-      const category = item.category.trim() || '耗材'
-      const description = [
-        material.specification && '规格：' + material.specification,
-        material.model && '型号：' + material.model,
-      ]
-        .filter(Boolean)
-        .join(' ')
-      const history: AssetHistoryEntry[] = [
-        {
-          id: `h-${now}-${item.materialIndex}`,
-          at: now,
-          kind: 'inbound',
-          note: `采购验收入库 · ${p.applicationNo || p.id} · 数量 ${quantityText(quantity)} ${material.unit}`,
-          actor,
-          proposalId: p.id,
-          materialIndex: item.materialIndex,
-          deltaMilli: quantity,
-        },
-      ]
-      const asset: Asset = {
-        id,
-        assetNo: `AST-${new Date(now).toISOString().slice(0, 10).replace(/-/g, '')}-R${String(now).slice(-4)}${item.materialIndex}`,
-        name: item.name.trim() || material.name,
-        kind: categoryKind(category),
-        category,
-        tags: '',
-        version: '',
-        description,
-        location: item.location.trim(),
-        github: '',
-        nas: '',
-        projectId: '',
-        quantityMilli: quantity,
-        unit: material.unit,
-        minStockMilli: 0,
-        status: 'in_stock',
-        purchaseSource: `采购申请 ${p.applicationNo || p.id}`,
-        proposalId: p.id,
-        inboundKey: key,
-        createdAt: now,
-        updatedAt: now,
-        history,
-      }
-      await store.save('asset', asset)
-    } else if (item.mode === 'increment') {
-      const asset = store.assets.find((current) => current.id === item.assetId)
-      if (!asset) {
-        store.message('所选资产在本机资产库中不存在，已跳过增加库存')
-        continue
-      }
-      if (
-        asset.history.some(
-          (entry) => entry.proposalId === p.id && entry.materialIndex === item.materialIndex,
-        )
-      )
-        continue
-      const entry: AssetHistoryEntry = {
-        id: `h-${now}-${item.materialIndex}`,
-        at: now,
-        kind: 'inbound',
-        note: `采购验收入库（增加库存） · ${p.applicationNo || p.id} · 数量 +${quantityText(quantity)} ${material.unit}`,
-        actor,
-        proposalId: p.id,
-        materialIndex: item.materialIndex,
-        deltaMilli: quantity,
-      }
-      await store.save('asset', {
-        ...asset,
-        quantityMilli: asset.quantityMilli + quantity,
-        status: asset.status === 'consumed' ? 'in_stock' : asset.status,
-        purchaseSource: asset.purchaseSource || `采购申请 ${p.applicationNo || p.id}`,
-        proposalId: asset.proposalId || p.id,
-        updatedAt: now,
-        history: [...asset.history, entry].slice(-100),
-      })
+    const s = raw()
+    if (!previous || previous === s || !writable.value) return
+    removed.value = false
+    feedback.value = ''
+    if (Date.now() - checkpoint > 400) {
+      undo.value.push(previous)
+      if (undo.value.length > 25) undo.value.shift()
     }
-  }
+    checkpoint = Date.now()
+    previous = s
+    redo.value = []
+    changed()
+  },
+  { deep: true, flush: 'sync' },
+)
+function changed() {
+  clearTimeout(timer)
+  backup()
+  timer = window.setTimeout(() => void flush(), 950)
 }
-
-async function mutate(change: Change) {
-  if (busy.value || processing.value) return
+function travel(back = true) {
+  if (!writable.value || busy.value || modal.value) return
+  const source = back ? undo : redo,
+    target = back ? redo : undo
+  const s = source.value.pop()
+  if (!s) return
+  target.value.push(raw())
+  reset(s)
+  checkpoint = 0
+  removed.value = false
+  changed()
+}
+function keys(e: KeyboardEvent) {
+  if (!(e.ctrlKey || e.metaKey) || modal.value || e.isComposing) return
+  const key = e.key.toLowerCase()
+  if (!['z', 'y'].includes(key)) return
+  if ((e.target as HTMLElement)?.matches('input,textarea')) return
+  e.preventDefault()
+  travel(key === 'z' && !e.shiftKey)
+}
+function append(ms: Material[]) {
+  if (draft.value.materials.length + ms.length > 60) {
+    error.value = '每个话题最多 60 项'
+    modal.value = ''
+    return
+  }
+  checkpoint = 0
+  draft.value.materials = [...draft.value.materials, ...ms]
+  modal.value = ''
+  nextTick(() => {
+    materials.value?.open(ms[0].id)
+    document.getElementById(ms[0].id + 'name')?.focus()
+  })
+}
+function remove(ids: string[]) {
+  checkpoint = 0
+  draft.value.materials = draft.value.materials.filter((m) => !ids.includes(m.id))
+  checkpoint = 0
+  removed.value = true
+  clearTimeout(removeTimer)
+  removeTimer = window.setTimeout(() => (removed.value = false), 7000)
+}
+function docChanged(result: Detail) {
+  return p.value?.revision !== result.proposal.revision
+}
+async function load(n = 1) {
+  if (busy.value) return
   busy.value = true
   error.value = ''
   try {
-    const actorRole = role.value
-    if (!actorRole) throw Error('当前账号不是该话题成员，不能执行此操作')
-    const result = await repo.value.change(props.id, proposal.value?.version ?? 0, actorRole, change)
+    if (!initial && !conflict.value && dirty.value && !(await flush())) return
+    const result = await repo.value.read(props.id, n)
+    if (!active) return
+    if (!initial && docChanged(result)) {
+      undo.value = []
+      redo.value = []
+    }
     detail.value = result
-    editing.value = false
-    action.value = undefined
-    eventPage.value = 1
-    if (change.type === 'comment' || change.type === 'rate') {
+    page.value = n
+    const doc = result.proposal
+    reset(JSON.stringify(doc.content))
+    if (initial) {
+      step.value = editing.value
+        ? doc.authorConfirmed || doc.partnerConfirmed
+          ? 2
+          : doc.content.materials.length
+            ? 1
+            : 0
+        : doc.submittedRevision
+          ? 3
+          : 2
+      initial = false
+      const saved = await cache<{ base: number; body: string }>(scope)
+      if (saved && saved.body !== raw()) {
+        if (saved.base === doc.revision && writable.value) {
+          reset(saved.body)
+          changed()
+          feedback.value = '已恢复本机草稿'
+        } else conflict.value = saved.body
+      }
+    }
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function persist() {
+  saving.value = true
+  error.value = ''
+  try {
+    while (dirty.value && p.value && writable.value && !conflict.value) {
+      const sent = raw()
+      const result = await repo.value.change(props.id, p.value.version, role.value, {
+        type: 'save',
+        content: JSON.parse(sent),
+      })
+      detail.value = result
+      page.value = 1
+      if (sent === raw()) reset(JSON.stringify(result.proposal.content))
+      backup()
+    }
+    return !dirty.value
+  } catch (e) {
+    error.value = String(e)
+    if (/更新|冲突|版本/.test(error.value)) conflict.value = raw()
+    return false
+  } finally {
+    saving.value = false
+    pending = undefined
+  }
+}
+function flush() {
+  clearTimeout(timer)
+  if (pending) return pending
+  if (!dirty.value) return Promise.resolve(true)
+  if (conflict.value || !writable.value) return Promise.resolve(false)
+  return (pending = persist())
+}
+async function leave() {
+  if (busy.value) return false
+  await flush()
+  return true
+}
+onBeforeRouteLeave(leave)
+onBeforeRouteUpdate(leave)
+onMounted(() => {
+  window.addEventListener('keydown', keys)
+  void load()
+})
+onBeforeUnmount(() => {
+  active = false
+  window.removeEventListener('keydown', keys)
+  clearTimeout(timer)
+  clearTimeout(removeTimer)
+})
+function back() {
+  router.push({ name: 'materials' })
+}
+function go(n: number) {
+  if (step.value === 1 && n !== 1) removed.value = false
+  if (busy.value || n < 0 || n > 3) return
+  if (n === 3 && !editing.value && !p.value?.submittedRevision) return
+  if (n === 3 && editing.value && (!ready.value || dirty.value || warnings.value.length)) {
+    n = 2
+    feedback.value = '请先完成方案确认'
+  }
+  if (!editing.value && n < 2) n = 2
+  step.value = n
+  document.getElementById('main')?.scrollTo(0, 0)
+}
+async function focus(id: string) {
+  go(['title', 'purpose'].includes(id) ? 0 : 1)
+  await nextTick()
+  const m = draft.value.materials.find((m) => id.startsWith(m.id))
+  if (m) materials.value?.open(m.id)
+  await nextTick()
+  const el = document.getElementById(id)
+  el?.focus()
+  el?.classList.add('marked-field')
+  el?.addEventListener('input', () => el.classList.remove('marked-field'), { once: true })
+  el?.scrollIntoView({ block: 'center' })
+}
+const users = ref<SharedUser[]>([]),
+  invite = ref(''),
+  message = ref(''),
+  reply = ref<Log>(),
+  score = ref(0)
+const history = ref<Content>(),
+  logError = ref(''),
+  log = computed(() => detail.value?.events ?? [])
+async function inviteDialog() {
+  invite.value = ''
+  modal.value = 'invite'
+  logError.value = ''
+  if (repo.value.users)
+    try {
+      users.value = (await repo.value.users('', 'member')).filter((u) => u.id !== store.session?.user.id)
+    } catch (e) {
+      logError.value = String(e)
+    }
+}
+async function mutate(change: Change) {
+  if (busy.value || !p.value) return
+  busy.value = true
+  error.value = ''
+  feedback.value = ''
+  logError.value = ''
+  try {
+    if (!(await flush())) {
+      logError.value = error.value
+      return
+    }
+    if (change.type === 'confirm' && warnings.value.length) return
+    const result = await repo.value.change(props.id, p.value.version, role.value, change)
+    detail.value = result
+    page.value = 1
+    reset(JSON.stringify(result.proposal.content))
+    if (['comment', 'rate'].includes(change.type)) {
       message.value = ''
       reply.value = undefined
       score.value = 0
+    } else modal.value = ''
+    if (change.type === 'reopen') {
+      step.value = 1
+      undo.value = []
+      redo.value = []
     }
-    if (change.type === 'removeInvite') localRole.value = 'initiator'
-    if (change.type === 'accept') {
-      if (remote.value) await applyInboundLocally(result.proposal, (change as Extract<Change, { type: 'accept' }>).items)
-      else await store.load()
-    }
-    const latest = result.events[0]
-    store.message((latest ? eventLabels[latest.kind] ?? latest.kind : '已保存') + ' · 已保存')
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
+    if (change.type === 'confirm' && ready.value) step.value = 3
+    if (change.type === 'withdraw' || change.type === 'invite' || change.type === 'removeInvite')
+      step.value = Math.min(2, step.value)
+    if (change.type === 'archiveTopic') step.value = 2
+    feedback.value = eventLabels[result.events[0]?.kind] || '已保存'
+  } catch (e) {
+    logError.value = error.value = String(e)
   } finally {
     busy.value = false
   }
 }
-
-function save() {
-  if (!proposal.value) return
-  const copy = { ...draft.value, tags: parseTags(tagText.value) }
-  const payload = JSON.parse(JSON.stringify(copy)) as Content
-  void mutate({ type: 'save', content: payload })
+async function revision(e: Log) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    history.value = await repo.value.snapshot(props.id, e.revision, false)
+  } catch (err) {
+    logError.value = String(err)
+  } finally {
+    busy.value = false
+  }
 }
-function beginReply(item: ProposalEvent) {
-  reply.value = item
+function panel(name: string) {
+  history.value = undefined
+  modal.value = name
+  logError.value = ''
+}
+function respond(e: Log) {
+  reply.value = e
   score.value = 0
 }
+async function discard() {
+  conflict.value = ''
+  await cache(scope, null)
+  modal.value = ''
+  if (p.value) reset(JSON.stringify(p.value.content))
+  await load()
+}
 function post() {
-  if (score.value) void mutate({ type: 'rate', score: score.value, body: message.value })
-  else void mutate({ type: 'comment', body: message.value, replyTo: reply.value?.version ?? null })
-}
-async function showRevision(event: ProposalEvent) {
-  if (busy.value || !proposal.value) return
-  busy.value = true
-  error.value = ''
-  try {
-    const submitted = event.kind === 'submitted'
-    const snapshot = await repo.value.snapshot(props.id, event.revision, submitted)
-    preview.value = { content: snapshot, revision: event.revision, submitted }
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
-  } finally {
-    busy.value = false
-  }
-}
-
-function exportName(contextDraft: boolean, locked: Proposal) {
-  const title = (locked.content.title || '未命名').replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 24)
-  return (
-    (contextDraft ? '采购申请草稿' : '采购申请') +
-    '_' +
-    (locked.applicationNo || locked.id) +
-    '_' +
-    title +
-    '_V' +
-    locked.revision
+  const body = message.value.trim()
+  if (!body) return
+  mutate(
+    score.value
+      ? { type: 'rate', body, score: score.value }
+      : { type: 'comment', body, replyTo: reply.value?.version ?? null },
   )
 }
-
-async function exportFile(format: ExportFormat, draft: boolean) {
-  if (busy.value || savingExport.value) return
+const pdf = shallowRef<{ pages: string[]; bytes: Uint8Array; name: string; draft: boolean }>(),
+  photos = ref(false),
+  qr = ref(false),
+  saved = ref('')
+async function preview(draftMode = false, revision?: number) {
+  if (busy.value || !p.value) return
   busy.value = true
   error.value = ''
-  savedPath.value = ''
-  formalSaved.value = ''
+  logError.value = ''
+  saved.value = ''
   try {
-    const context = await repo.value.exportContext(props.id, draft)
-    const generator = await import('./export')
-    const result = await generator.generate(context, format, {
-      school: store.settings.school,
-      studio: store.settings.studio,
-      logo: store.settings.logo,
-      template: store.settings.pdfTemplate,
-    })
-    const filename = exportName(context.draft, context.locked)
-    if (format === 'pdf') {
-      exportError.value = ''
-      savedPath.value = ''
-      pdfPreview.value = {
-        title: context.draft ? '草稿 PDF 预览' : '正式采购申请 PDF 预览',
-        filename,
-        draft: context.draft,
-        pages: result.pages,
-        bytes: result.bytes,
-      }
-    } else {
-      savingExport.value = true
-      try {
-        const path = await repo.value.saveExport('docx', filename, result.bytes)
-        if (path) {
-          formalSaved.value = path
-          store.message('Word 文档已保存')
-        }
-      } finally {
-        savingExport.value = false
-      }
+    if (dirty.value && !(await flush())) return
+    const engine = await import('./purchasePdf')
+    let doc = p.value
+    const issue = !draftMode && !revision && editing.value
+    if (issue && (!ready.value || warnings.value.length || !owner.value)) throw Error('请先完成方案确认')
+    if (!issue && !draftMode) doc = (await repo.value.exportContext(props.id, false, revision)).locked
+    const key = scope + '|pdf|' + doc.revision
+    let bytes = !draftMode && !issue ? await cache<Uint8Array>(key) : undefined
+    if (!bytes)
+      bytes = await engine.generate(issue ? { ...doc, updatedAt: Date.now() } : doc, {
+        ...store.settings,
+        photos: photos.value,
+        qr: qr.value,
+        draft: draftMode,
+      })
+    const pages = await engine.render(bytes)
+    if (issue) {
+      const result = await repo.value.change(props.id, doc.version, role.value, { type: 'issue' })
+      detail.value = result
+      page.value = 1
+      feedback.value = '正式 PDF 已生成'
+      undo.value = []
+      redo.value = []
     }
-  } catch (cause) {
-    const text = cause instanceof Error ? cause.message : String(cause)
-    if (pdfPreview.value) exportError.value = text
-    else error.value = text
+    if (!draftMode) await cache(key, bytes).catch(() => (feedback.value = '本机空间不足，请另存文件'))
+    pdf.value = {
+      pages,
+      bytes,
+      name:
+        '工作室物料采购申请表_' + doc.applicationNo + '_V' + doc.revision + (draftMode ? '_草稿' : ''),
+      draft: draftMode,
+    }
+    modal.value = 'pdf'
+  } catch (e) {
+    error.value = logError.value = String(e)
   } finally {
     busy.value = false
   }
 }
-
-async function savePdf() {
-  if (!pdfPreview.value || savingExport.value) return
-  savingExport.value = true
-  exportError.value = ''
-  const current = pdfPreview.value
-  const target = current
+function closeFile(){
+  modal.value = ''
+  pdf.value = undefined
+}
+async function save() {
+  if (busy.value || !pdf.value) return
+  busy.value = true
+  logError.value = ''
   try {
-    const path = await repo.value.saveExport('pdf', current.filename, current.bytes)
-    if (path) {
-      savedPath.value = path
-      exportError.value = ''
-      store.message(current.draft ? '草稿 PDF 已保存' : '正式 PDF 已保存')
-    }
-  } catch (cause) {
-    exportError.value = cause instanceof Error ? cause.message : String(cause)
+    saved.value = (await repo.value.saveExport('pdf', pdf.value.name, pdf.value.bytes)) || ''
+  } catch (e) {
+    logError.value = String(e)
   } finally {
-    if (pdfPreview.value === target) savingExport.value = false
+    busy.value = false
   }
 }
-
-function closePdfPreview() {
-  if (savingExport.value) return
-  pdfPreview.value = undefined
-  exportError.value = ''
+async function restore() {
+  const old = conflict.value
+  await load()
+  if (!writable.value || error.value || busy.value) return
+  undo.value.push(raw())
+  conflict.value = ''
+  reset(old)
+  changed()
+}
+const action = computed(() =>
+  step.value === 0
+    ? '选择材料'
+    : step.value === 1
+      ? '预览方案'
+      : step.value === 2
+        ? ready.value && !dirty.value
+          ? '下一步'
+          : signature.value
+            ? '等待同学确认'
+            : '确认方案'
+        : editing.value
+          ? '生成正式 PDF'
+          : '预览并保存 PDF',
+)
+let lastClick = 0
+function next() {
+  if (Date.now() - lastClick < 280) return
+  lastClick = Date.now()
+  if (step.value === 3) {
+    preview()
+    return
+  }
+  if (step.value === 2 && (!ready.value || dirty.value || warnings.value.length)) {
+    if (warnings.value.length) {
+      focus(warnings.value[0].id)
+      return
+    }
+    mutate({ type: 'confirm' })
+    return
+  }
+  go(step.value + 1)
 }
 </script>
-
 <template>
-  <div class="page proposals sheet-page">
-    <header class="page-header proposal-heading">
-      <div class="row grow">
-        <button class="icon-button" :disabled="busy" aria-label="返回物料材料列表" @click="back">
-          <ArrowLeft />
-        </button>
-        <div class="grow">
-          <h1>{{ proposal ? proposal.content.title : loading ? '正在读取采购话题…' : '采购话题详情' }}</h1>
-          <p v-if="proposal">
-            {{ proposal.applicationNo || proposal.id }} · 第 {{ proposal.revision }} 版 ·
-            {{ moment(proposal.updatedAt) }} 更新
-          </p>
-          <p v-else>采购话题准备、协同编辑、正式申报、学校结果登记、采购执行与资产入库的完整流程。</p>
-        </div>
-        <span v-if="proposal" class="tag" :class="proposal.status">{{ statusLabels[proposal.status] }}</span>
+  <div class="page flow">
+    <header class="row">
+      <button class="icon-button" aria-label="返回话题列表" @click="back"><ArrowLeft /></button>
+      <div class="grow ellip">
+        <h1 class="ellip">{{ draft.title || '采购申请' }}</h1>
+        <small v-if="p"
+          >{{ p.applicationNo }}　·　V{{ p.revision }}　·　{{
+            saving ? '保存中…' : dirty ? '本机草稿' : editing ? '草稿已保存' : statusLabels[p.status]
+          }}</small
+        >
       </div>
-      <div v-if="proposal && !editing" class="row wrap heading-actions">
-        <template v-if="remote && store.session">
-          <span class="tag accent"><Cloud :size="12" />共享协作</span>
-          <small>{{ store.session.user.displayName }} · {{ role ? roleLabels[role] : '只读访客' }}</small>
-        </template>
-        <template v-else>
-          <small>本机演练角色</small>
-          <div class="seg" aria-label="本机演练角色切换">
-            <button type="button" :aria-pressed="localRole === 'initiator'" :disabled="busy" @click="switchRole('initiator')">
-              发起人
+      <template v-if="p">
+        <div class="row tools">
+          <button
+            class="icon-button"
+            v-if="writable"
+            title="撤销 Ctrl+Z"
+            :disabled="!undo.length"
+            @click="travel()"
+          >
+            <Undo2 /></button
+          ><button
+            v-if="writable"
+            class="icon-button"
+            title="重做 Ctrl+Y"
+            :disabled="!redo.length"
+            @click="travel(false)"
+          >
+            <Redo2 />
+          </button>
+          <button class="icon-button" aria-label="刷新" :disabled="busy" @click="load()">
+            <RefreshCw />
+          </button>
+          <button class="button" @click="panel('talk')"><MessageSquare />讨论</button>
+          <details
+            class="more"
+            @click="
+              ($event.target as Element).closest('button') &&
+              (($event.currentTarget as HTMLDetailsElement).open = false)
+            "
+          >
+            <summary class="icon-button" aria-label="更多"><Ellipsis /></summary>
+            <div class="panel">
+              <button @click="panel('history')"><History />版本与记录</button>
+              <button v-if="editing && member" @click="preview(true)">预览草稿 PDF</button>
+              <button v-if="member" @click="mutate({ type: 'favorite', favorite: !draft.favorite })">
+                {{ draft.favorite ? '取消收藏' : '收藏话题' }}
+              </button>
+              <button v-if="signature && editing" @click="mutate({ type: 'withdraw' })">撤销确认</button>
+              <button v-if="owner && p.status === 'submitted'" @click="mutate({ type: 'reopen' })">
+                重新编辑
+              </button>
+              <button v-if="owner && (editing || p.status === 'submitted')" @click="modal = 'archive'">
+                归档话题
+              </button>
+            </div>
+          </details>
+        </div></template
+      >
+    </header>
+    <p v-if="error" class="error" role="alert">
+      {{ error }} <button class="text-button" @click="load()">重试</button>
+    </p>
+    <div class="panel inset" v-if="conflict">
+      <p>有未合并的本机草稿。重新读取后核对差异，恢复草稿会建立新修订，原版本仍可在历史中查看。</p>
+      <textarea readonly :value="conflict" />
+      <div class="row">
+        <button class="button" @click="load()">读取最新版本</button
+        ><button v-if="writable" class="button" @click="restore">恢复本机内容</button
+        ><button class="button" @click="modal = 'discard'">放弃本机草稿</button>
+      </div>
+    </div>
+    <template v-if="p">
+      <nav class="steps panel">
+        <button
+          v-for="(s, i) in stages"
+          :key="s"
+          :disabled="busy || (!editing && (i < 2 || (i === 3 && !p.submittedRevision)))"
+          @click="go(i)"
+          :class="{ past: i < step, now: i === step }"
+          :aria-current="i === step ? 'step' : undefined"
+        >
+          <b
+            ><Check v-if="i < step" :size="14" /><template v-else>{{ i + 1 }}</template></b
+          >{{ s }}<ChevronRight v-if="i < 3" :size="14" />
+        </button>
+      </nav>
+      <div class="layout">
+        <section class="panel paper" :key="step">
+          <div class="panel-head">
+            <h2>{{ ['采购想法', '材料清单', '最终方案', '工作室物料采购申请表'][step] }}</h2>
+            <div class="row" v-if="step === 1 && writable">
+              <button class="button" @click="modal = 'import'"><ScanLine />AI 导入</button
+              ><button class="button" id="add" @click="append([blank()])"><Plus />快速添加</button>
+            </div>
+            <button v-if="step === 2 && writable" class="text-button" @click="go(0)">修改内容</button>
+          </div>
+          <fieldset
+            v-if="step === 0"
+            class="inset form-grid"
+            :disabled="!writable || busy || !!conflict"
+          >
+            <label class="field wide"
+              >话题标题<input id="title" v-model="draft.title" maxlength="140"
+            /></label>
+            <label class="field wide"
+              >背景描述<textarea
+                rows="3"
+                v-model="draft.background"
+                placeholder="例如，现有工作台面磨损，影响模型装配"
+                maxlength="4000"
+              />
+            </label>
+            <label class="field wide"
+              >采购用途<textarea
+                rows="2"
+                id="purpose"
+                v-model="draft.purpose"
+                maxlength="3200"
+                placeholder="可稍后补充，确认前必填"
+              />
+            </label>
+            <label class="field"
+              >分类<input
+                list="categories"
+                v-model="draft.category"
+                maxlength="40"
+                placeholder="选择或输入"
+              /><datalist id="categories">
+                <option v-for="c in topicCategories" :key="c">{{ c }}</option>
+              </datalist></label
+            >
+            <label class="field"
+              >标签<input
+                :value="draft.tags.join('，')"
+                @change="
+                  draft.tags = ($event.target as HTMLInputElement).value
+                    .split(/[,，]/)
+                    .map((v) => v.trim())
+                    .filter(Boolean)
+                "
+                placeholder="用逗号分隔"
+            /></label>
+            <details class="wide">
+              <summary>必要性与补充说明</summary>
+              <label class="field">必要性<textarea v-model="draft.necessity" maxlength="3200" /></label
+              ><label class="field">补充说明<textarea v-model="draft.notes" maxlength="1800" /></label>
+            </details>
+          </fieldset>
+          <fieldset v-else-if="step === 1" :disabled="!writable || busy || !!conflict">
+            <div class="row inset" v-if="removed" role="status">
+              已移除材料<button class="text-button" @click="travel()">撤销</button>
+            </div>
+            <Materials ref="materials" :items="draft.materials" @remove="remove" />
+            <div v-if="!draft.materials.length" class="inset emptywork">
+              <ScanLine />
+              <h2>添加第一件商品</h2>
+              <p>导入截图、链接或文字，也可以直接填写商品。</p>
+            </div>
+            <div class="inset stack">
+              <small>展开行尾箭头补充品牌、来源和图片。仅选定项计入预算。</small>
+              <details>
+                <summary>比较价格与规格 · {{ draft.materials.length }} 件</summary>
+                <div class="compare" v-for="m in draft.materials" :key="m.id">
+                  <span>{{ m.name }} · {{ m.brand }} {{ m.specification }} {{ m.model }}</span
+                  ><span>¥{{ money(m.priceCents) }} / {{ m.unit }}</span
+                  ><button class="button" @click="m.alternative = !m.alternative">
+                    {{ m.alternative ? '选定' : '转为备选' }}
+                  </button>
+                </div>
+              </details>
+              <label class="field"
+                >选材理由<textarea
+                  rows="2"
+                  v-model="draft.selectionRationale"
+                  maxlength="3200"
+                  placeholder="从规格、价格或适用性说明选择依据"
+                />
+              </label>
+              <label class="field"
+                >预算说明<input
+                  v-model="draft.budgetNote"
+                  maxlength="1600"
+                  placeholder="例如，价格包含配送费用"
+              /></label>
+            </div>
+          </fieldset>
+          <template v-else>
+            <div class="inset stack">
+              <div v-if="step === 3" class="document">
+                <FileText :size="36" />
+                <div>
+                  <h2>{{ p.applicationNo }} · V{{ p.revision }}</h2>
+                  <p>
+                    {{
+                      editing
+                        ? '确认无误后生成正式版，可预览、保存或打印。'
+                        : '申请已定稿，请将 PDF 交给学校老师。'
+                    }}
+                  </p>
+                </div>
+              </div>
+              <h2>{{ draft.title }}</h2>
+              <p v-if="draft.background">{{ draft.background }}</p>
+              <p>用途　{{ draft.purpose || '未填写' }}</p>
+              <p v-if="draft.necessity">必要性　{{ draft.necessity }}</p>
+              <div class="compare" v-for="m in chosen" :key="m.id">
+                <div>
+                  <b>{{ m.name }}</b>
+                  <p class="small">
+                    {{ m.brand }} {{ m.specification }} {{ m.model }} · {{ m.purchaseChannel || m.url }}
+                  </p>
+                  <p v-if="m.reason">{{ m.reason }}</p>
+                </div>
+                <span>{{ m.quantityMilli / 1000 }}{{ m.unit }} × {{ money(m.priceCents) }}</span
+                ><b>¥{{ money(subtotal(m)) }}</b>
+              </div>
+              <p v-if="draft.selectionRationale">选材理由　{{ draft.selectionRationale }}</p>
+              <p v-if="draft.budgetNote">预算说明　{{ draft.budgetNote }}</p>
+              <div class="row wrap" v-if="step === 3 && editing">
+                <label><input type="checkbox" v-model="photos" /> 附商品图片</label
+                ><label><input type="checkbox" v-model="qr" /> 附链接二维码</label
+                ><button class="text-button" @click="preview(true)">查看草稿 PDF</button>
+              </div>
+              <div v-if="step === 2 && editing && warnings.length" class="stack">
+                <b>待核对 · {{ warnings.length }}</b
+                ><button class="repair" v-for="e in warnings" :key="e.id" @click="focus(e.id)">
+                  {{ e.label }} <ChevronRight :size="14" />
+                </button>
+              </div>
+              <button
+                class="button"
+                v-if="owner && p.status === 'submitted'"
+                @click="mutate({ type: 'reopen' })"
+              >
+                重新编辑并保留原版
+              </button>
+            </div></template
+          >
+        </section>
+        <aside class="panel rail">
+          <div>
+            <small>预计预算 · 人民币</small><strong class="amount">¥{{ money(budget(draft)) }}</strong
+            ><small
+              >{{ chosen.length }} 项选定　{{ draft.materials.length - chosen.length }} 项备选</small
+            >
+          </div>
+          <div class="stack">
+            <h2>参与人员</h2>
+            <p class="row">
+              <span class="grow">{{ p.author }} · 发起人</span
+              ><small>{{ !dirty && p.authorConfirmed ? '已确认' : '待确认' }}</small>
+            </p>
+            <p v-if="p.partner" class="row">
+              <span class="grow">{{ p.partner.name }}</span><small>{{
+                accepted
+                  ? !dirty && p.partnerConfirmed
+                    ? '已确认'
+                    : '待确认'
+                  : inviteLabels[p.partner.status]
+              }}</small>
+            </p>
+            <small>{{
+              store.session ? '共享服务 · ' + store.session.user.displayName : '本机演练（非多人协作）'
+            }}</small>
+            <select
+              v-if="!store.session && p.partner"
+              v-model="localRole"
+              :disabled="dirty || busy || saving"
+              aria-label="本机角色"
+            >
+              <option value="initiator">发起人</option>
+              <option value="partner">协作者</option>
+            </select>
+            <button v-if="editing && owner && !p.partner" class="button" @click="inviteDialog">
+              <UserPlus />邀请一名同学
             </button>
-            <button type="button" :aria-pressed="localRole === 'partner'" :disabled="busy" @click="switchRole('partner')">
-              协作者
+            <button
+              class="text-button"
+              v-if="editing && owner && p.partner"
+              @click="mutate({ type: 'removeInvite' })"
+            >
+              {{ accepted ? '解除协作' : '撤销邀请' }}
             </button>
-            <button type="button" :aria-pressed="localRole === 'teacher'" :disabled="busy" @click="switchRole('teacher')">
-              负责人老师
+            <div v-if="!owner && role === 'partner' && p.partner?.status === 'pending'" class="row">
+              <button class="button primary" @click="mutate({ type: 'respondInvite', accept: true })">
+                接受</button
+              ><button class="button" @click="mutate({ type: 'respondInvite', accept: false })">
+                拒绝
+              </button>
+            </div>
+          </div>
+          <div class="stack">
+            <small v-if="feedback" role="status">{{ feedback }}</small>
+            <small v-if="editing && p.partner?.status === 'pending'">请等待同学响应，或撤销邀请。</small>
+            <button
+              v-if="
+                (writable && step < 3) ||
+                (editing && owner && step === 3) ||
+                (!editing && p.submittedRevision && step === 3)
+              "
+              class="button primary"
+              :disabled="
+                busy ||
+                !!conflict ||
+                (step === 2 && !!((signature && !ready) || p.partner?.status === 'pending'))
+              "
+              @click="next"
+            >
+              {{ busy ? '处理中…' : action }}
+            </button>
+            <button
+              v-else-if="!editing && p.submittedRevision && step === 2"
+              class="button primary"
+              @click="go(3)"
+            >
+              查看文件
+            </button>
+            <small v-else-if="editing && step === 3">由发起人生成正式申请。</small>
+            <button class="button" v-if="step > (editing ? 0 : 2)" @click="go(step - 1)">上一步</button>
+            <button class="text-button" @click="panel('history')">
+              <History :size="14" /> 版本与记录
             </button>
           </div>
-        </template>
-        <button
-          v-if="canFavorite"
-          class="button"
-          type="button"
-          :class="{ primary: proposal.content.favorite }"
-          :disabled="busy"
-          :aria-label="proposal.content.favorite ? '取消收藏话题' : '收藏话题'"
-          @click="toggleFavorite"
-        >
-          <Star :size="14" />{{ proposal.content.favorite ? '已收藏' : '收藏' }}
-        </button>
-        <button class="icon-button" aria-label="刷新话题" :disabled="busy || loading" @click="load(eventPage)">
-          <RefreshCw />
-        </button>
-      </div>
-    </header>
-
-    <div v-if="!remote && proposal" class="panel context-bar local-note">
-      <span class="mini-icon"><Laptop /></span>
-      <span class="detail-label grow">
-        <b>本机演练模式（非多人协作）</b>
-        <small>
-          话题、讨论与学校结果登记保存在本机 SQLite；上方角色切换仅用于演练流程，不验证真实账号权限。真实多人协作请在「系统设置」登录共享 FastAPI 服务。
-        </small>
-      </span>
-      <span class="tag warn">仅本机</span>
-    </div>
-
-    <p v-if="error && !action && !editing" class="error" role="alert">{{ error }}</p>
-    <div v-if="loading && !proposal" class="panel panel-body muted" role="status">正在读取采购话题…</div>
-    <section v-else-if="!proposal && error" class="panel">
-      <div class="empty">
-        <strong>无法读取采购话题</strong><span>{{ error }}</span>
-        <div class="row">
-          <button class="button" type="button" @click="back">返回列表</button>
-          <button class="button primary" type="button" :disabled="loading" @click="load(1)">重试</button>
-        </div>
-      </div>
-    </section>
-
-    <template v-else-if="proposal">
-      <ol class="panel workflow" aria-label="采购流程进度">
-        <li
-          v-for="(label, i) in steps"
-          :key="label"
-          :class="{ active: step === i, complete: i < step || proposal.status === 'archived' }"
-          :aria-current="step === i ? 'step' : undefined"
-        >
-          <span class="stage-dot"><Check v-if="i < step || proposal.status === 'archived'" :size="12" /></span
-          >{{ label }}
-          <ChevronRight v-if="i < steps.length - 1" :size="15" />
-        </li>
-      </ol>
-
-      <div class="proposal-columns">
-        <div class="proposal-content">
-          <form v-if="editing" class="panel" id="proposal-editor" @submit.prevent="save">
-            <div class="panel-head">
-              <div>
-                <h2>编辑采购方案</h2>
-                <small>保存后生成新修订版本并清除当前确认；学校退回补正后可再次编辑。</small>
-              </div>
-            </div>
-            <fieldset class="proposal-copy form-grid" :disabled="busy">
-              <label class="field wide">
-                话题标题
-                <input v-model="draft.title" maxlength="140" required placeholder="例如：春季工坊开发板与传感器补充采购" />
-              </label>
-              <label class="field wide">
-                用途与目的
-                <textarea v-model="draft.purpose" rows="3" maxlength="3200" required placeholder="说明使用场景、采购目的和用途。"></textarea>
-              </label>
-              <label class="field wide">
-                必要性
-                <textarea v-model="draft.necessity" rows="2" maxlength="3200" placeholder="说明为什么必须采购、现有条件为何无法满足。"></textarea>
-              </label>
-              <label class="field wide">
-                选材理由
-                <textarea
-                  v-model="draft.selectionRationale"
-                  rows="2"
-                  maxlength="3200"
-                  placeholder="说明选型、规格与备选商品对比后的选择依据。"
-                ></textarea>
-              </label>
-              <label class="field wide">
-                预算说明
-                <textarea v-model="draft.budgetNote" rows="2" maxlength="1600" placeholder="价格来源、运费、税费或预算测算说明。"></textarea>
-              </label>
-              <label class="field">
-                分类
-                <select v-model="draft.category">
-                  <option v-for="category in topicCategories" :key="category">{{ category }}</option>
-                </select>
-              </label>
-              <label class="field">
-                标签
-                <input v-model="tagText" maxlength="240" placeholder="以空格或逗号分隔，最多 20 个，每个不超过 24 字" />
-              </label>
-              <label class="field wide">
-                其他说明
-                <textarea v-model="draft.notes" rows="2" maxlength="1800" placeholder="交付时间、售后要求或其他补充说明（选填）。"></textarea>
-              </label>
-            </fieldset>
-            <Materials
-              :items="draft.materials"
-              :editable="true"
-              @update="draft.materials = $event"
-              @processing="processing = $event"
-            />
-          </form>
-
-          <section v-else class="panel">
-            <div class="proposal-title">
-              <div class="row wrap">
-                <span v-if="!editable" class="tag"><LockKeyhole :size="12" />{{ proposal.status === 'archived' ? '已归档 · 只读' : '提交版本已锁定' }}</span>
-                <span v-else class="tag warn">{{ proposal.status === 'returned' ? '已退回 · 可修改' : '草稿 · 可编辑' }}</span>
-                <span v-if="proposal.content.favorite" class="tag accent"><Star :size="12" />已收藏</span>
-                <span v-if="remote && !role" class="tag">只读访客</span>
-              </div>
-              <h2>{{ proposal.content.title }}</h2>
-              <div class="row wrap small">
-                <span>发起人 · {{ proposal.author }}</span>
-                <span v-if="proposal.partner">{{ proposal.partner.name }} · {{ inviteLabels[proposal.partner.status] }}</span>
-                <span>负责人老师 · {{ proposal.teacher }}</span>
-                <span v-if="proposal.content.category">分类 · {{ proposal.content.category }}</span>
-              </div>
-              <div v-if="proposal.content.tags.length" class="row wrap">
-                <span v-for="tag in proposal.content.tags" :key="tag" class="tag">#{{ tag }}</span>
-              </div>
-            </div>
-            <nav class="proposal-nav detail-tabs" role="tablist" aria-label="话题内容">
-              <button type="button" role="tab" :aria-selected="section === 'details'" :aria-pressed="section === 'details'" @click="section = 'details'">
-                <FileCheck2 />方案与材料
-              </button>
-              <button type="button" role="tab" :aria-selected="section === 'discussion'" :aria-pressed="section === 'discussion'" @click="section = 'discussion'">
-                <MessageSquare />讨论与评价 {{ discussion.length ? '(' + discussion.length + ')' : '' }}
-              </button>
-              <button type="button" role="tab" :aria-selected="section === 'timeline'" :aria-pressed="section === 'timeline'" @click="section = 'timeline'">
-                <History />流程时间轴
-              </button>
-            </nav>
-
-            <template v-if="section === 'details'">
-              <div class="proposal-copy proposal-sections">
-                <h3>用途与目的</h3>
-                <p>{{ proposal.content.purpose || '待补充' }}</p>
-                <template v-if="proposal.content.necessity.trim()">
-                  <h3>采购必要性</h3>
-                  <p>{{ proposal.content.necessity }}</p>
-                </template>
-                <template v-if="proposal.content.selectionRationale.trim()">
-                  <h3>选材理由</h3>
-                  <p>{{ proposal.content.selectionRationale }}</p>
-                </template>
-                <template v-if="proposal.content.budgetNote.trim()">
-                  <h3>预算说明</h3>
-                  <p>{{ proposal.content.budgetNote }}</p>
-                </template>
-                <template v-if="proposal.content.notes.trim()">
-                  <h3>其他说明</h3>
-                  <p>{{ proposal.content.notes }}</p>
-                </template>
-              </div>
-              <Materials :items="proposal.content.materials" :editable="false" />
-              <div v-if="proposal.inboundAssets.length" class="proposal-copy inbound-list">
-                <h3>到货验收入库记录</h3>
-                <div v-for="record in proposal.inboundAssets" :key="record.assetId + record.materialIndex" class="row wrap inbound-item">
-                  <span class="tag good">{{ changeTypeLabels[record.mode] || record.mode }}</span>
-                  <b class="grow">{{ record.name }}</b>
-                  <span class="tabular">{{ quantityText(record.quantityMilli) }} {{ record.unit }}</span>
-                  <RouterLink class="text-button" :to="{ name: 'assets', query: { open: record.assetId } }">
-                    查看资产 <ChevronRight :size="13" />
-                  </RouterLink>
-                </div>
-              </div>
-            </template>
-
-            <template v-else-if="section === 'discussion'">
-              <form v-if="canPost" class="proposal-copy" @submit.prevent="post">
-                <div v-if="reply" class="row">
-                  <small class="grow">回复 {{ reply.name }} · {{ reply.note.slice(0, 50) }}</small>
-                  <button type="button" class="text-button" @click="reply = undefined">取消回复</button>
-                </div>
-                <textarea
-                  v-model="message"
-                  aria-label="讨论内容"
-                  :placeholder="score ? '记录选材或预算评价（选填）' : '讨论采购原因、材料规格或替代方案…'"
-                  :maxlength="score ? 600 : 1600"
-                  :required="!score"
-                  rows="3"
-                ></textarea>
-                <div class="row wrap">
-                  <select v-model="score" aria-label="评价分数" :disabled="!!reply">
-                    <option :value="0">普通评论</option>
-                    <option v-for="n in 5" :key="n" :value="n">评价 · {{ n }} 分</option>
-                  </select>
-                  <span class="grow"></span>
-                  <button class="button primary" :disabled="busy || (!score && !message.trim())">
-                    <Send />{{ score ? '发表评价' : reply ? '发送回复' : '发表评论' }}
-                  </button>
-                </div>
-              </form>
-              <p v-else-if="!conversationAllowed" class="panel-body muted">话题已归档，讨论记录只读。</p>
-              <p v-else class="panel-body muted">
-                {{ editable && proposal.partner?.status === 'pending' ? '接受邀请并等待发起人确认后可参与讨论。' : '当前角色不可发表评论或评价。' }}
-              </p>
-              <div v-for="item in discussion" :key="item.version" class="proposal-comment">
-                <div class="row wrap">
-                  <b>{{ item.name }}</b>
-                  <span class="tag">{{ roleLabels[item.actor] }}</span>
-                  <small>#{{ item.version }} · {{ moment(item.at) }}</small>
-                  <span v-if="item.score" class="tag warn">{{ item.score }} / 5 分</span>
-                  <button v-if="canPost && item.kind === 'comment'" type="button" class="text-button" @click="beginReply(item)">
-                    回复
-                  </button>
-                </div>
-                <small v-if="item.replyTo">
-                  回复 #{{ item.replyTo }} {{ events.find((event) => event.version === item.replyTo)?.note.slice(0, 60) }}
-                </small>
-                <p>{{ item.note }}</p>
-              </div>
-              <p v-if="!discussion.length" class="panel-body muted">本页暂无讨论记录，发起人或协作者可在此讨论选材与预算。</p>
-            </template>
-
-            <template v-else>
-              <ol class="proposal-history">
-                <li v-for="item in events" :key="item.version">
-                  <div class="row wrap">
-                    <b>{{ eventLabels[item.kind] || item.kind }}</b>
-                    <span class="tag">{{ statusLabels[item.status] || item.status }}</span>
-                    <span class="tag">第 {{ item.revision }} 版</span>
-                    <small>{{ item.name }} · {{ moment(item.at) }}</small>
-                    <button
-                      v-if="['created', 'saved', 'submitted'].includes(item.kind)"
-                      type="button"
-                      class="text-button"
-                      :disabled="busy"
-                      @click="showRevision(item)"
-                    >
-                      {{ item.kind === 'submitted' ? '查看锁定版' : '查看版本' }}
-                    </button>
-                  </div>
-                  <small v-if="item.decisionDate">{{ item.decisionDate }}　{{ item.reference }}</small>
-                  <small v-else-if="item.reference">批复编号：{{ item.reference }}</small>
-                  <p v-if="item.note || item.score">
-                    {{ item.score ? item.score + ' / 5 分 · ' : '' }}{{ item.note }}
-                  </p>
-                </li>
-              </ol>
-              <Pager
-                v-if="detail && detail.eventCount > 50"
-                :page="eventPage"
-                :size="50"
-                :total="detail.eventCount"
-                @update="load"
-              />
-            </template>
-          </section>
-        </div>
-
-        <aside class="proposal-rail" aria-label="话题操作与信息">
-          <section class="panel">
-            <div class="proposal-budget">
-              <span class="small">申请预算 · 人民币</span>
-              <strong class="tabular">¥{{ money(budget(content)) }}</strong>
-              <small>
-                {{ content.materials.filter((m) => !m.alternative).length }} 项采用
-                <template v-if="content.materials.some((m) => m.alternative)">
-                  · {{ content.materials.filter((m) => m.alternative).length }} 项备选（合计 ¥{{ money(alternativesTotal(content)) }}，未计入）
-                </template>
-              </small>
-            </div>
-
-            <div v-if="editing" class="rail-actions">
-              <button class="button primary" type="submit" form="proposal-editor" :disabled="busy || processing">
-                <Save />{{ processing ? '处理图片…' : '保存修改' }}
-              </button>
-              <button class="button" type="button" :disabled="busy || processing" @click="cancelEdit">取消编辑</button>
-              <small>保存会生成新的修订版本并需要重新确认。</small>
-            </div>
-
-            <template v-else>
-              <div class="signatures">
-                <div class="row">
-                  <b class="grow">{{ proposal.author }}</b>
-                  <small>{{ proposal.authorConfirmed ? '已确认本版' : '待确认' }}</small>
-                </div>
-                <div v-if="proposal.partner" class="row">
-                  <b class="grow">{{ proposal.partner.name }}</b>
-                  <small>{{
-                    accepted
-                      ? proposal.partnerConfirmed
-                        ? '已确认本版'
-                        : '待确认'
-                      : inviteLabels[proposal.partner.status]
-                  }}</small>
-                </div>
-                <small v-else>独立话题 · 发起人确认后可提交</small>
-              </div>
-
-              <div class="rail-actions">
-                <template v-if="editable">
-                  <button v-if="canEdit" class="button" type="button" :disabled="busy" @click="edit">
-                    <PencilLine />编辑方案
-                  </button>
-                  <button
-                    v-if="role === 'initiator' && !proposal.partner"
-                    class="button"
-                    type="button"
-                    :disabled="busy"
-                    @click="prompt('invite')"
-                  >
-                    <UserPlus />邀请同学协作
-                  </button>
-                  <button
-                    v-if="role === 'initiator' && proposal.partner"
-                    class="text-button"
-                    type="button"
-                    :disabled="busy"
-                    @click="prompt('removeInvite')"
-                  >
-                    撤销协作关系
-                  </button>
-                  <button
-                    v-if="canRespondInvite"
-                    class="button primary"
-                    type="button"
-                    :disabled="busy"
-                    @click="prompt('respondInvite')"
-                  >
-                    响应协作邀请
-                  </button>
-                  <button
-                    v-if="canConfirm"
-                    class="button"
-                    :class="{ primary: !canSubmit }"
-                    type="button"
-                    :disabled="busy"
-                    @click="prompt('confirm')"
-                  >
-                    <Check />确认本版
-                  </button>
-                  <button
-                    v-if="role === 'initiator'"
-                    class="button"
-                    :class="{ primary: canSubmit }"
-                    type="button"
-                    :disabled="busy || !canSubmit"
-                    @click="prompt('submit')"
-                  >
-                    <Send />提交正式申报
-                  </button>
-                  <small>{{ submitHint }}</small>
-                  <button
-                    v-if="role === 'initiator'"
-                    class="text-button"
-                    type="button"
-                    :disabled="busy"
-                    @click="prompt('archiveTopic')"
-                  >
-                    归档采购话题
-                  </button>
-                </template>
-
-                <template v-else-if="proposal.status === 'submitted' || proposal.status === 'teacherApproved'">
-                  <button v-if="canRecordSchool" class="button primary" type="button" :disabled="busy" @click="prompt('recordSchool')">
-                    登记学校审批结果
-                  </button>
-                  <small v-if="role === 'initiator' || role === 'teacher'">已提交并锁定第 {{ proposal.revision }} 版，可导出正式采购申请 PDF；平台外学校审批完成后在此登记结果。</small>
-                  <small v-else-if="role === 'partner'">已提交并锁定版本，等待登记学校审批结果。</small>
-                  <small v-else>当前角色为只读；已提交锁定，等待登记学校审批结果。</small>
-                </template>
-
-                <template v-else-if="proposal.status === 'schoolApproved'">
-                  <button v-if="canStart" class="button primary" type="button" :disabled="busy" @click="prompt('start')">
-                    开始采购执行
-                  </button>
-                  <small>学校已批准，开始采购执行；采购完成后进行到货验收与资产入库。</small>
-                </template>
-
-                <template v-else-if="proposal.status === 'executing'">
-                  <button v-if="canAccept" class="button primary" type="button" :disabled="busy" @click="prompt('accept')">
-                    到货验收并入库
-                  </button>
-                  <small>采购执行中。到货验收时可逐项选择新建资产档案、增加现有资产库存或暂不入库。</small>
-                </template>
-
-                <template v-else-if="proposal.status === 'accepted'">
-                  <button v-if="canArchive" class="button primary" type="button" :disabled="busy" @click="prompt('archive')">
-                    完成并归档
-                  </button>
-                  <small>到货验收入库已完成，填写执行与验收记录后归档。</small>
-                </template>
-
-                <template v-else-if="proposal.status === 'archived'">
-                  <small>话题已归档，方案内容与时间轴转为只读。</small>
-                </template>
-                <template v-else-if="proposal.status === 'teacherRejected'">
-                  <small>旧流程中负责人老师已驳回本次申请，流程结束。可查看历史意见。</small>
-                </template>
-                <template v-else-if="proposal.status === 'schoolRejected'">
-                  <small>学校未批准本次采购申请，流程结束。可查看登记依据。</small>
-                </template>
-                <template v-else-if="!role">
-                  <small>当前账号不是该话题的发起人、协作者或负责人老师，仅可查看。</small>
-                </template>
-              </div>
-
-              <div v-if="canExport" class="rail-actions export-actions">
-                <h3><FileText :size="14" /> 采购申请文件</h3>
-                <div class="row wrap">
-                  <button class="button" :class="{ primary: formalAllowed }" type="button" :disabled="busy || !formalAllowed" @click="exportFile('pdf', false)">
-                    <Download />正式 PDF
-                  </button>
-                  <button class="button" type="button" :disabled="busy" @click="exportFile('pdf', true)">
-                    <Download />草稿 PDF
-                  </button>
-                  <button class="button" type="button" :disabled="busy || savingExport" @click="exportFile('docx', !formalAllowed)">
-                    <Download />Word
-                  </button>
-                </div>
-                <small v-if="formalAllowed">正式 PDF 基于提交锁定的版本生成，可预览、保存与打印。</small>
-                <small v-else>正式 PDF 需提交锁定版本后方可导出；当前可导出带「草稿」标注的文件。</small>
-                <small v-if="formalSaved">已保存至 {{ formalSaved }}</small>
-              </div>
-            </template>
-          </section>
-
-          <section class="panel">
-            <div class="panel-head"><h2>参与成员</h2><span class="tag">{{ accepted ? 2 : 1 }} 位成员{{ role ? ' · ' + roleLabels[role] : '' }}</span></div>
-            <div class="member-list">
-              <div class="row">
-                <span class="avatar">{{ (proposal.author || '发').slice(0, 1) }}</span>
-                <span class="detail-label grow"><b>{{ proposal.author }}</b><small>发起人 · 普通成员 · {{ proposal.authorConfirmed ? '已确认本版' : '待确认' }}</small></span>
-              </div>
-              <div v-if="proposal.partner" class="row">
-                <span class="avatar">{{ proposal.partner.name.slice(0, 1) }}</span>
-                <span class="detail-label grow"><b>{{ proposal.partner.name }}</b><small>协作者 · {{ inviteLabels[proposal.partner.status] }}</small></span>
-              </div>
-              <div class="row">
-                <span class="avatar">{{ (proposal.teacher || '师').slice(0, 1) }}</span>
-                <span class="detail-label grow"><b>{{ proposal.teacher }}</b><small>负责人老师 · 参与指导与登记学校结果</small></span>
-              </div>
-            </div>
-          </section>
-
-          <section class="panel">
-            <div class="panel-head">
-              <h2>最新动态</h2>
-              <button type="button" class="text-button" @click="section = 'timeline'">时间轴 <ChevronRight :size="13" /></button>
-            </div>
-            <div class="activity-list">
-              <button v-for="event in latestEvents" :key="event.version" type="button" class="activity-item" @click="section = 'timeline'">
-                <b>{{ eventLabels[event.kind] || event.kind }}</b>
-                <small class="ellip">{{ event.name }} · {{ moment(event.at) }}</small>
-              </button>
-              <p v-if="!latestEvents.length" class="panel-body muted">暂无动态。</p>
-            </div>
-          </section>
-
-          <section v-if="lastFeedback && !editing" class="panel">
-            <div class="panel-head"><h2>{{ eventLabels[lastFeedback.kind] || lastFeedback.kind }}</h2></div>
-            <div class="proposal-copy">
-              <p>{{ lastFeedback.note || '已同意本次申请。' }}</p>
-              <small>{{ lastFeedback.name }} · {{ lastFeedback.decisionDate || moment(lastFeedback.at) }} {{ lastFeedback.reference }}</small>
-            </div>
-          </section>
-
-          <section v-if="proposal.inboundAssets.length" class="panel">
-            <div class="panel-head"><h2>验收入库资产</h2><span class="tag good">{{ proposal.inboundAssets.length }} 项</span></div>
-            <div class="activity-list">
-              <RouterLink
-                v-for="record in proposal.inboundAssets"
-                :key="record.assetId + record.materialIndex"
-                class="activity-item"
-                :to="{ name: 'assets', query: { open: record.assetId } }"
-              >
-                <b>{{ record.name }}</b>
-                <small>{{ changeTypeLabels[record.mode] || record.mode }} · {{ quantityText(record.quantityMilli) }} {{ record.unit }}</small>
-              </RouterLink>
-            </div>
-          </section>
         </aside>
-      </div>
-    </template>
-
-    <DecisionDialog
-      v-if="action && proposal"
-      :action="action"
-      :proposal="proposal"
-      :busy="busy"
-      :error="error"
-      @close="closeAction"
-      @apply="mutate"
-    />
-
-    <PdfPreviewDialog
-      v-if="pdfPreview"
-      :title="pdfPreview.title"
-      :pages="pdfPreview.pages"
-      :filename="pdfPreview.filename"
-      :draft="pdfPreview.draft"
-      :saving="savingExport"
-      :error="exportError"
-      :saved="savedPath"
-      @close="closePdfPreview"
-      @save="savePdf"
-    />
-
-    <Dialog
-      v-if="preview"
-      :title="'第 ' + preview.revision + ' 版 · ' + (preview.submitted ? '提交锁定版快照' : '版本快照')"
-      wide
-      @close="preview = undefined"
+      </div></template
     >
-      <div class="proposal-copy">
-        <h2>{{ preview.content.title }}</h2>
-        <small>分类：{{ preview.content.category || '未分类' }}<template v-if="preview.content.tags.length"> · 标签：{{ preview.content.tags.join('、') }}</template></small>
-        <h3>用途与目的</h3><p>{{ preview.content.purpose }}</p>
-        <template v-if="preview.content.necessity"><h3>必要性</h3><p>{{ preview.content.necessity }}</p></template>
-        <template v-if="preview.content.selectionRationale"><h3>选材理由</h3><p>{{ preview.content.selectionRationale }}</p></template>
-        <template v-if="preview.content.budgetNote"><h3>预算说明</h3><p>{{ preview.content.budgetNote }}</p></template>
-        <b>预算 ¥{{ money(budget(preview.content)) }}</b>
-        <div v-for="(m, i) in preview.content.materials" :key="m.id || i" class="proposal-comment">
-          <b>{{ m.name }} {{ m.alternative ? '（备选）' : '（采用）' }}<template v-if="m.purchaseChannel"> · {{ m.purchaseChannel }}</template></b>
-          <small>
-            {{ [m.specification, m.model].filter(Boolean).join(' · ') || '无规格型号' }} ·
-            {{ quantityText(m.quantityMilli) }} {{ m.unit }} × ¥{{ money(m.priceCents) }} = ¥{{ money(subtotal(m)) }}
-          </small>
-          <small v-if="m.url">{{ m.url }}</small>
-        </div>
-      </div>
-    </Dialog>
+    <p v-else-if="busy" role="status">正在读取话题…</p>
+    <ImportGoods v-if="modal === 'import'" @add="append" @close="modal = ''" />
+    <PdfPreviewDialog
+      v-if="modal === 'pdf' && pdf"
+      title="申请表预览"
+      :pages="pdf.pages"
+      :filename="pdf.name + '.pdf'"
+      :draft="pdf.draft"
+      :saving="busy"
+      :error="logError"
+      :saved="saved"
+      @close="closeFile"
+      @save="save"
+    />
+    <Dialog
+      v-else-if="p && modal && modal !== 'import'"
+      :title="
+        (
+          {
+            talk: '讨论与评价',
+            invite: '邀请同学',
+            history: '版本与记录',
+            archive: '归档话题',
+            discard: '放弃草稿',
+          } as Record<string, string>
+        )[modal]
+      "
+      :busy="busy"
+      @close="modal = ''"
+    >
+      <div class="dialog-body stack">
+        <template v-if="modal === 'invite'"
+          ><select v-if="store.session" v-model="invite">
+            <option value="">选择同学</option>
+            <option v-for="u in users" :key="u.id" :value="u.id">
+              {{ u.displayName }} · {{ u.username }}
+            </option></select
+          ><input
+            v-else
+            autofocus
+            v-model.trim="invite"
+            maxlength="50"
+            placeholder="本机演练 · 同学姓名"
+          />
+          <button
+            class="button primary"
+            :disabled="!invite || busy"
+            @click="
+              mutate({
+                type: 'invite',
+                name: users.find((u) => u.id === invite)?.displayName || invite,
+                accountId: store.session ? invite : undefined,
+              })
+            "
+          >
+            {{ store.session ? '发送邀请' : '创建本机邀请' }}
+          </button></template
+        >
+        <template v-if="modal === 'archive'"
+          ><p>归档后保留历史和已生成的文件，无法继续编辑。</p>
+          <button class="button primary" @click="mutate({ type: 'archiveTopic' })">
+            确认归档
+          </button></template
+        >
+        <template v-if="modal === 'discard'"
+          ><p>确定删除未合并的本机修改？</p>
+          <button class="button danger" @click="discard">放弃并重新读取</button></template
+        >
+        <template v-if="modal === 'talk' || modal === 'history'">
+          <div class="stack" v-if="modal === 'talk' && member && p.status !== 'archived'">
+            <button class="text-button" v-if="reply" @click="reply = undefined">
+              回复 {{ reply.name }} · 取消
+            </button>
+            <textarea rows="3" v-model="message" maxlength="1200" placeholder="发表看法或修改建议" />
+            <div class="row">
+              <select v-model="score" :disabled="!!reply">
+                <option :value="0">讨论</option>
+                <option v-for="n in 5" :key="n" :value="n">{{ n }} 分</option></select
+              ><button class="button primary" :disabled="!message.trim() || busy" @click="post">
+                发布
+              </button>
+            </div>
+          </div>
+          <template v-if="history && modal === 'history'"
+            ><button class="text-button" @click="history = undefined">返回记录</button
+            ><b>{{ history.title }} · ¥{{ money(budget(history)) }}</b>
+            <p>{{ history.background }} {{ history.purpose }} {{ history.necessity }}</p>
+            <p v-for="m in history.materials" :key="m.id">
+              {{ m.name }} · {{ m.specification }} · {{ m.quantityMilli / 1000 }}{{ m.unit }} · ¥{{
+                money(m.priceCents)
+              }}
+              {{ m.alternative ? '备选' : '' }}
+            </p>
+            <p>{{ history.selectionRationale }} {{ history.budgetNote }}</p></template
+          >
+          <template v-else
+            ><div
+              v-for="e in log.filter(
+                (e) => modal === 'history' || ['comment', 'rating'].includes(e.kind),
+              )"
+              :key="e.version"
+              class="event5"
+            >
+              <b
+                >{{ e.name }} · {{ eventLabels[e.kind] || e.kind }}
+                {{ e.score ? e.score + ' 分' : '' }}</b
+              >
+              <p>
+                <small>#{{ e.version }} · V{{ e.revision }} · {{ moment(e.at) }}</small>
+              </p>
+              <p>{{ e.replyTo ? '回复 #' + e.replyTo + '　' : '' }}{{ e.note }}</p>
+              <button
+                class="text-button"
+                v-if="modal === 'talk' && e.kind === 'comment' && member"
+                @click="respond(e)"
+              >
+                回复
+              </button>
+              <button
+                class="text-button"
+                v-if="modal === 'history' && ['saved', 'created', 'reopened'].includes(e.kind)"
+                @click="revision(e)"
+              >
+                查看修订
+              </button>
+              <button
+                class="text-button"
+                v-if="modal === 'history' && ['issued', 'submitted'].includes(e.kind)"
+                @click="preview(false, e.revision)"
+              >
+                查看 PDF
+              </button>
+            </div>
+            <Pager
+              v-if="detail && detail.eventCount > 50"
+              :page="page"
+              :size="50"
+              :total="detail.eventCount"
+              @update="load" /></template
+        ></template>
+        <p class="error" v-if="logError">{{ logError }}</p>
+      </div></Dialog
+    >
   </div>
 </template>
-

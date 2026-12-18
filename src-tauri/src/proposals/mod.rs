@@ -75,7 +75,7 @@ pub struct Queue {
     total: u32,
 }
 
-const LIST_CLAUSE: &str = "WHERE (?1='' OR instr(lower(title),lower(?1))>0 OR instr(lower(author),lower(?1))>0 OR instr(lower(teacher),lower(?1))>0 OR instr(lower(partner),lower(?1))>0 OR instr(lower(COALESCE(json_extract(document,'$.content.category'),'')),lower(?1))>0 OR instr(lower(COALESCE(json_extract(document,'$.content.tags'),'')),lower(?1))>0)
+const LIST_CLAUSE: &str = "WHERE (?1='' OR instr(lower(title),lower(?1))>0 OR instr(lower(COALESCE(json_extract(document,'$.applicationNo'),'')),lower(?1))>0 OR instr(lower(author),lower(?1))>0 OR instr(lower(teacher),lower(?1))>0 OR instr(lower(partner),lower(?1))>0 OR instr(lower(COALESCE(json_extract(document,'$.content.category'),'')),lower(?1))>0 OR instr(lower(COALESCE(json_extract(document,'$.content.tags'),'')),lower(?1))>0)
      AND (?2<>'favorite' OR COALESCE(json_extract(document,'$.content.favorite'),0)=1)
      AND (?2<>'archived' OR status='\"archived\"')
      AND (?2<>'review' OR status='\"submitted\"')";

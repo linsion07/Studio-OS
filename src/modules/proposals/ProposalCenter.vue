@@ -1,18 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  ChevronRight,
-  Cloud,
-  FilePenLine,
-  Laptop,
-  Plus,
-  RefreshCw,
-  Search,
-  Star,
-} from 'lucide-vue-next'
+import { ChevronRight, Cloud, FilePenLine, Laptop, Plus, RefreshCw, Search, Star } from 'lucide-vue-next'
 import { useWorkspace } from '../../store'
-import type { SharedUser } from '../../shared'
+
 import Dialog from '../../ui/Dialog.vue'
 import Empty from '../../ui/Empty.vue'
 import Pager from '../../ui/Pager.vue'
@@ -22,9 +13,8 @@ import {
   moment,
   roleLabels,
   statusLabels,
-  topicCategories,
   type Change,
-  type Content,
+  normalizeContent,
   type Summary,
   type TopicFilter,
 } from './api'
@@ -36,9 +26,12 @@ const route = useRoute()
 const router = useRouter()
 const remote = computed(() => Boolean(store.session))
 const demo = computed(() => store.settings.demo)
-const query = ref('')
-const filter = ref<TopicFilter>('all')
-const page = ref(1)
+const scope = store.session ? store.session.baseUrl + store.session.user.id : 'local'
+const keyList = 'materials:' + scope
+const saved = JSON.parse(sessionStorage.getItem(keyList) || '{}')
+const query = ref<string>(saved.q || '')
+const filter = ref<TopicFilter>(saved.f || 'all')
+const page = ref(saved.p || 1)
 const total = ref(0)
 const rows = ref<Summary[]>([])
 const loading = ref(false)
@@ -49,7 +42,7 @@ let timer = 0
 const tabs: { key: TopicFilter; label: string }[] = [
   { key: 'all', label: '全部话题' },
   { key: 'favorite', label: '收藏' },
-  { key: 'review', label: '待登记学校结果' },
+  { key: 'review', label: '已定稿' },
   { key: 'archived', label: '已归档' },
 ]
 
@@ -58,9 +51,18 @@ const demoRows = computed(() => {
   return store.demoTopics.filter((item) => {
     if (filter.value === 'favorite' && !item.favorite) return false
     if (filter.value === 'archived' && item.status !== 'archived') return false
-    if (filter.value === 'review' && !['submitted', 'teacherApproved'].includes(item.status)) return false
+    if (filter.value === 'review' && !['submitted', 'teacherApproved'].includes(item.status))
+      return false
     if (!word) return true
-    return [item.title, item.author, item.teacher, item.partner, item.applicationNo, item.category, item.tags.join(' ')]
+    return [
+      item.title,
+      item.author,
+      item.teacher,
+      item.partner,
+      item.applicationNo,
+      item.category,
+      item.tags.join(' '),
+    ]
       .join(' ')
       .toLowerCase()
       .includes(word)
@@ -83,6 +85,11 @@ async function load() {
     if (key !== request) return
     rows.value = result.items
     total.value = result.total
+    if (saved.y) {
+      const y = saved.y
+      saved.y = 0
+      requestAnimationFrame(() => document.getElementById('main')?.scrollTo(0, y))
+    }
   } catch (cause) {
     if (key === request) {
       rows.value = []
@@ -95,6 +102,10 @@ async function load() {
 }
 
 function applyRoute() {
+  if (typeof route.query.open === 'string' && !demo.value) {
+    void router.replace({ name: 'material', params: { id: route.query.open } })
+    return
+  }
   const wanted = typeof route.query.filter === 'string' ? route.query.filter : ''
   if (['all', 'favorite', 'review', 'archived'].includes(wanted)) filter.value = wanted as TopicFilter
   if (route.query.create === '1') openCreate()
@@ -110,6 +121,7 @@ watch(
 )
 watch(query, () => {
   ++request
+  saved.y = 0
   clearTimeout(timer)
   timer = window.setTimeout(() => {
     if (page.value !== 1) page.value = 1
@@ -117,12 +129,24 @@ watch(query, () => {
   }, 220)
 })
 watch(() => route.query.filter, applyRoute)
-watch(() => route.query.create, (value) => {
-  if (value === '1') openCreate()
-})
+watch(
+  () => route.query.create,
+  (value) => {
+    if (value === '1') openCreate()
+  },
+)
 onBeforeUnmount(() => {
   clearTimeout(timer)
   ++request
+  sessionStorage.setItem(
+    keyList,
+    JSON.stringify({
+      q: query.value,
+      p: page.value,
+      f: filter.value,
+      y: document.getElementById('main')?.scrollTop || 0,
+    }),
+  )
 })
 
 function chooseFilter(next: TopicFilter) {
@@ -133,7 +157,7 @@ function chooseFilter(next: TopicFilter) {
   }
   filter.value = next
   page.value = 1
-  if (route.query.filter) void router.replace({ query: { ...route.query, filter: next === 'all' ? undefined : next } })
+  saved.y = 0
 }
 
 function openTopic(item: Summary) {
@@ -148,122 +172,36 @@ function openTopic(item: Summary) {
 const createOpen = ref(false)
 const createBusy = ref(false)
 const createError = ref('')
-const teachers = ref<SharedUser[]>([])
-const teachersLoading = ref(false)
-const form = reactive({
-  title: '',
-  purpose: '',
-  necessity: '',
-  category: topicCategories[0],
-  tags: '',
-  author: '',
-  teacher: '',
-  teacherId: '',
-})
-
-async function loadTeachers() {
-  if (!remote.value || !repo.value.users) return
-  teachersLoading.value = true
-  try {
-    teachers.value = await repo.value.users('', 'teacher')
-  } catch (cause) {
-    createError.value = cause instanceof Error ? cause.message : String(cause)
-  } finally {
-    teachersLoading.value = false
-  }
-}
-
+const form = reactive({ title: localStorage.getItem('idea:' + scope) || '' })
+watch(
+  () => form.title,
+  (v) => localStorage.setItem('idea:' + scope, v),
+)
 function openCreate() {
-  if (demo.value) {
-    store.message('演示模式下不能新建话题，请先退出演示或登录共享服务')
-    return
-  }
-  createError.value = ''
   createOpen.value = true
-  if (remote.value) {
-    form.author = store.session?.user.displayName ?? ''
-    void loadTeachers()
-  }
+  createError.value = ''
 }
-
 function closeCreate() {
-  if (createBusy.value) return
   createOpen.value = false
-  createError.value = ''
-  if (route.query.create) void router.replace({ query: { ...route.query, create: undefined } })
+  if (route.query.create) router.replace({ name: 'materials' })
 }
-
-function parseTags(raw: string) {
-  return Array.from(
-    new Set(
-      raw
-        .split(/[,，;；\s]+/)
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-    ),
-  ).slice(0, 20)
-}
-
 async function createTopic() {
-  if (createBusy.value) return
-  createError.value = ''
-  const title = form.title.trim()
-  const purpose = form.purpose.trim()
-  if (!title) {
-    createError.value = '请填写话题标题'
-    return
+  if (createBusy.value || !form.title.trim()) return
+  const author = store.session?.user.displayName || store.settings.applicant || '本机用户'
+  const change: Change = {
+    type: 'create',
+    author,
+    teacher: '',
+    content: normalizeContent({ title: form.title.trim() }),
   }
-  if (!purpose) {
-    createError.value = '请填写用途与目的'
-    return
-  }
-  let author = form.author.trim()
-  let teacher = form.teacher.trim()
-  let teacherId = ''
-  if (remote.value) {
-    const selected = teachers.value.find((item) => item.id === form.teacherId)
-    if (!selected) {
-      createError.value = '请选择负责人老师'
-      return
-    }
-    author = store.session?.user.displayName ?? ''
-    teacher = selected.displayName
-    teacherId = selected.id
-  } else {
-    if (!author) {
-      createError.value = '请填写发起人姓名'
-      return
-    }
-    if (!teacher) {
-      createError.value = '请填写负责人老师姓名'
-      return
-    }
-    if (author === teacher) {
-      createError.value = '发起人与负责人老师需要分别登记'
-      return
-    }
-  }
-  const content: Content = {
-    title,
-    purpose,
-    necessity: form.necessity.trim(),
-    selectionRationale: '',
-    budgetNote: '',
-    notes: '',
-    category: form.category,
-    tags: parseTags(form.tags),
-    favorite: false,
-    projectId: '',
-    materials: [],
-  }
-  const change: Change = { type: 'create', author, teacher, teacherId, content }
   const id = 't-' + crypto.randomUUID()
   createBusy.value = true
   try {
     await repo.value.change(id, 0, 'initiator', change)
     createBusy.value = false
     createOpen.value = false
-    store.message('采购话题已创建，可继续完善方案与选材')
+    form.title = ''
+    localStorage.removeItem('idea:' + scope)
     await router.push({ name: 'material', params: { id } })
   } catch (cause) {
     createError.value = cause instanceof Error ? cause.message : String(cause)
@@ -279,11 +217,13 @@ applyRoute()
   <div class="page proposals">
     <header class="page-header">
       <div>
-        <h1>物料材料</h1>
-        <p>话题式采购协作：记录想法、共同选材预算、正式申报、登记学校结果、采购验收与资产入库。</p>
+        <h1>物料申报</h1>
+        <p>记录采购想法，选定材料后生成申请表。</p>
       </div>
       <div class="row wrap">
-        <button class="icon-button" :disabled="loading" aria-label="刷新话题列表" @click="load"><RefreshCw /></button>
+        <button class="icon-button" :disabled="loading" aria-label="刷新话题列表" @click="load">
+          <RefreshCw />
+        </button>
         <button class="button primary" :disabled="demo" @click="openCreate"><Plus />新建采购话题</button>
       </div>
     </header>
@@ -292,7 +232,10 @@ applyRoute()
       <template v-if="remote && store.session">
         <span class="mini-icon"><Cloud /></span>
         <span class="detail-label grow">
-          <b>{{ store.session.user.displayName }} · {{ roleLabels[store.session.user.role === 'teacher' ? 'teacher' : 'initiator'] }}</b>
+          <b
+            >{{ store.session.user.displayName }} ·
+            {{ roleLabels[store.session.user.role === 'teacher' ? 'teacher' : 'initiator'] }}</b
+          >
           <small class="ellip">共享协作服务 · {{ store.session.baseUrl }}</small>
         </span>
         <span class="tag good">真实多人协作</span>
@@ -302,7 +245,7 @@ applyRoute()
         <span class="mini-icon"><Laptop /></span>
         <span class="detail-label grow">
           <b>本机演练模式（非多人协作）</b>
-          <small>采购话题保存在本机 SQLite；角色切换仅用于演练流程。真实多人协作请在「系统设置」登录共享服务。</small>
+          <small>登录共享服务后可与同学协作。</small>
         </span>
         <span class="tag warn">仅本机</span>
       </template>
@@ -311,7 +254,10 @@ applyRoute()
     <section v-if="demo" class="panel">
       <div class="demo-banner inline">
         <span><i></i><b>演示数据</b> · 以下话题为界面预览，不可编辑或进入真实流程</span>
-        <button class="text-button" @click="store.changeSettings({ demo: false }).catch((e) => store.message(String(e)))">
+        <button
+          class="text-button"
+          @click="store.changeSettings({ demo: false }).catch((e) => store.message(String(e)))"
+        >
           返回本地工作区 <ChevronRight />
         </button>
       </div>
@@ -334,7 +280,11 @@ applyRoute()
         </nav>
         <div class="row">
           <label class="search-input">
-            <Search /><input v-model="query" placeholder="搜索标题、编号、成员、分类或标签" aria-label="搜索采购话题" />
+            <Search /><input
+              v-model="query"
+              placeholder="搜索标题、编号、成员、分类或标签"
+              aria-label="搜索采购话题"
+            />
           </label>
         </div>
       </div>
@@ -358,17 +308,20 @@ applyRoute()
                   <b>{{ item.title }}</b>
                   <small class="queue-sub">{{ item.applicationNo }}</small>
                 </td>
-                <td><span class="tag" :class="item.status">{{ statusLabels[item.status] }}</span></td>
+                <td>
+                  <span class="tag" :class="item.status">{{ statusLabels[item.status] }}</span>
+                </td>
                 <td>
                   {{ item.author }}<small v-if="item.partner"> / {{ item.partner }}</small>
-                  <small class="queue-sub">老师 · {{ item.teacher }}</small>
                 </td>
                 <td>
                   <span class="tag">{{ item.category || '未分类' }}</span>
                   <small v-if="item.tags.length" class="queue-sub">{{ item.tags.join(' · ') }}</small>
                 </td>
                 <td class="tabular">¥{{ money(item.budgetCents) }}</td>
-                <td><small>{{ moment(item.updatedAt) }}</small></td>
+                <td>
+                  <small>{{ moment(item.updatedAt) }}</small>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -398,17 +351,20 @@ applyRoute()
                   </button>
                   <small class="queue-sub">{{ item.applicationNo }}</small>
                 </td>
-                <td><span class="tag" :class="item.status">{{ statusLabels[item.status] }}</span></td>
+                <td>
+                  <span class="tag" :class="item.status">{{ statusLabels[item.status] }}</span>
+                </td>
                 <td>
                   {{ item.author }}<small v-if="item.partner"> / {{ item.partner }}</small>
-                  <small class="queue-sub">老师 · {{ item.teacher }}</small>
                 </td>
                 <td>
                   <span class="tag">{{ item.category || '未分类' }}</span>
                   <small v-if="item.tags.length" class="queue-sub">{{ item.tags.join(' · ') }}</small>
                 </td>
                 <td class="tabular">¥{{ money(item.budgetCents) }}</td>
-                <td><small>{{ moment(item.updatedAt) }}</small></td>
+                <td>
+                  <small>{{ moment(item.updatedAt) }}</small>
+                </td>
                 <td><ChevronRight :size="15" class="muted" /></td>
               </tr>
             </tbody>
@@ -420,78 +376,35 @@ applyRoute()
           :detail="
             query
               ? '请尝试其他标题、编号、成员、分类或标签。'
-              : '新建话题后记录用途与目的、必要性，可邀请一名同学协作选材预算，再提交正式申报。'
+              : '填写标题即可开始，材料和用途可以稍后补充。'
           "
         >
-          <button v-if="!query" class="button primary" @click="openCreate"><Plus />新建采购话题</button>
+          <button v-if="!query" class="button" @click="openCreate"><Plus />新建采购话题</button>
         </Empty>
         <div v-else class="panel-body muted" role="status">正在读取采购话题…</div>
         <Pager v-if="total > 15" :page="page" :size="15" :total="total" @update="page = $event" />
       </template>
     </section>
 
-    <Dialog v-if="createOpen" title="新建采购话题" :busy="createBusy" wide @close="closeCreate">
+    <Dialog v-if="createOpen" title="新建采购话题" :busy="createBusy" @close="closeCreate">
       <form @submit.prevent="createTopic">
         <fieldset class="dialog-body form-grid" :disabled="createBusy">
           <label class="field wide">
             话题标题
-            <input v-model="form.title" maxlength="140" required autofocus placeholder="例如：春季工坊开发板与传感器补充采购" />
+            <input
+              v-model="form.title"
+              maxlength="140"
+              required
+              autofocus
+              placeholder="例如：春季工坊开发板与传感器补充采购"
+            />
           </label>
-          <label class="field wide">
-            用途与目的
-            <textarea v-model="form.purpose" rows="2" maxlength="3200" required placeholder="说明采购物品的使用场景和目的。"></textarea>
-          </label>
-          <label class="field wide">
-            必要性
-            <textarea v-model="form.necessity" rows="2" maxlength="3200" placeholder="现有条件为何无法满足（选填）"></textarea>
-          </label>
-          <label class="field">
-            分类
-            <select v-model="form.category">
-              <option v-for="category in topicCategories" :key="category">{{ category }}</option>
-            </select>
-          </label>
-          <label class="field">
-            标签
-            <input v-model="form.tags" maxlength="240" placeholder="以空格或逗号分隔，最多 20 个" />
-          </label>
-          <template v-if="remote">
-            <label class="field">
-              发起人
-              <input :value="store.session?.user.displayName || ''" disabled />
-            </label>
-            <label class="field">
-              负责人老师
-              <select v-model="form.teacherId" required :disabled="teachersLoading">
-                <option value="">{{ teachersLoading ? '正在读取老师账号…' : '请选择负责人老师' }}</option>
-                <option v-for="teacher in teachers" :key="teacher.id" :value="teacher.id">
-                  {{ teacher.displayName }}（@{{ teacher.username }}）
-                </option>
-              </select>
-            </label>
-            <small v-if="!teachersLoading && !teachers.length" class="wide">
-              共享服务中暂无「负责人老师」账号，请老师先在系统设置中注册。
-            </small>
-          </template>
-          <template v-else>
-            <label class="field">
-              发起人姓名
-              <input v-model="form.author" maxlength="50" required placeholder="本机演练身份" />
-            </label>
-            <label class="field">
-              负责人老师姓名
-              <input v-model="form.teacher" maxlength="50" required placeholder="负责登记与指导的老师" />
-            </label>
-          </template>
-          <p class="small wide">
-            话题创建后进入独立详情页，可继续补充选材理由、预算说明、材料与备选商品（支持网购商品链接与参考图片），并邀请一名同学协同编辑与讨论。
-          </p>
           <p v-if="createError" class="error wide" role="alert">{{ createError }}</p>
         </fieldset>
         <footer class="dialog-actions">
           <button type="button" class="button" :disabled="createBusy" @click="closeCreate">取消</button>
           <button class="button primary" :disabled="createBusy">
-            {{ createBusy ? '正在创建…' : '创建话题并进入详情' }}
+            {{ createBusy ? '正在创建…' : '创建话题' }}
           </button>
         </footer>
       </form>

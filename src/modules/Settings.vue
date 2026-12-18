@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelSettings from './proposals/ModelSettings.vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
@@ -22,6 +23,8 @@ import { sharedApi, sharedRoleLabels } from '../shared'
 import Dialog from '../ui/Dialog.vue'
 
 const store = useWorkspace()
+const applicant=ref(store.settings.applicant||'')
+const department=ref(store.settings.department||'')
 const studio = ref(store.settings.studio)
 const school = ref(store.settings.school)
 const busy = ref(false)
@@ -83,7 +86,7 @@ function saveIdentity() {
     error.value = '工作室名称不能为空'
     return
   }
-  void apply({ studio: name, school: school.value.trim() }, '学校与工作室信息已保存')
+  void apply({ applicant:applicant.value.trim(),department:department.value.trim(),studio: name, school: school.value.trim() }, '学校与工作室信息已保存')
 }
 
 function pickLogo() {
@@ -114,7 +117,7 @@ async function readLogo(file: File) {
       reader.readAsDataURL(file)
     })
     let output = dataUrl
-    if (file.type !== 'image/svg+xml') {
+    {
       const image = await new Promise<HTMLImageElement>((resolve, reject) => {
         const element = new Image()
         element.onload = () => resolve(element)
@@ -133,7 +136,7 @@ async function readLogo(file: File) {
       context.drawImage(image, 0, 0, width, height)
       output = canvas.toDataURL('image/png')
     }
-    if (output.length > 900_000) throw new Error('Logo 图片过大，请使用更小的图片')
+    if (output.length > 200_000) throw new Error('Logo 图片过大，请使用更小的图片')
     await apply({ logo: output }, 'Logo 已更新')
   } catch (cause) {
     logoError.value = cause instanceof Error ? cause.message : String(cause)
@@ -235,11 +238,11 @@ async function toggleDemo(next: boolean) {
         <h1>系统设置</h1>
         <p>管理账号与共享服务、学校与工作室信息、PDF 模板、外观与本地数据。</p>
       </div>
-      <span class="tag accent">v0.4.0</span>
+      <span class="tag accent">v0.5.0</span>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <section id="shared" class="panel">
+    <ModelSettings v-if="!store.settings.demo"/><section id="shared" class="panel">
       <div class="panel-head">
         <div>
           <h2 class="row"><Users :size="16" />账号与共享协作服务</h2>
@@ -307,7 +310,7 @@ async function toggleDemo(next: boolean) {
             角色
             <select v-model="role">
               <option value="member">普通成员（可发起话题、邀请协作者、验收）</option>
-              <option value="teacher">负责人老师（可登记学校结果与导出）</option>
+              <option value="teacher">老师（旧版记录）</option>
             </select>
           </label>
         </div>
@@ -345,6 +348,8 @@ async function toggleDemo(next: boolean) {
               工作室名称
               <input v-model="studio" maxlength="80" required placeholder="例如：创客工作室" />
             </label>
+<label class="field">本机申请人<input v-model="applicant" maxlength="50" placeholder="共享模式自动使用账号姓名" /></label>
+<label class="field">所属部门<input v-model="department" maxlength="60" placeholder="学院或社团"/></label>
             <div class="field wide">
               <span class="field-label">Logo</span>
               <div class="logo-row">
@@ -448,14 +453,14 @@ async function toggleDemo(next: boolean) {
             <span class="tag">SQLite · 迁移 v3</span>
           </div>
           <div class="settings-row">
-            <span class="detail-label"><b>本机模式说明</b><small>未登录共享服务时，采购话题与学校结果登记仅存本机，角色切换为演练功能，不验证真实账号权限</small></span>
+            <span class="detail-label"><b>本机模式说明</b><small>未登录共享服务时，采购话题仅保存在本机，角色切换只用于演练</small></span>
             <span class="tag warn">非多人协作</span>
           </div>
           <div class="settings-row">
             <span class="detail-label"><b>共享服务数据</b><small>账号、话题、申报历史、评论与通知保存在服务端 SQLite，客户端按权限访问</small></span>
             <span class="tag">FastAPI</span>
           </div>
-          <div class="settings-row"><b>应用版本</b><span class="tag">0.4.0</span></div>
+          <div class="settings-row"><b>应用版本</b><span class="tag">0.5.0</span></div>
         </section>
       </div>
     </div>
@@ -472,7 +477,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8765</code></pre>
           首次启动会自动创建 SQLite 数据库。生产部署请置于 HTTPS 反向代理之后，并配置强口令；界面只保存服务地址，登录 Token 仅驻留内存。
         </p>
         <p class="small muted">
-          使用流程：成员与老师分别注册账号 → 成员在「物料材料」创建话题并邀请一名同学（通过账号选择）→ 成员确认并提交正式申报 → 申请人或负责老师登记学校结果 → 执行、验收并入库（过滤重复）。
+          登录后创建话题，可邀请一名同学共同选材。确认后导出 PDF，交给老师。
         </p>
       </div>
       <footer class="dialog-actions">

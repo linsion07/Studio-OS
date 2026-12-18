@@ -49,10 +49,10 @@ const lowStock = computed(() =>
 const physicalCount = computed(() => store.assets.filter((asset) => asset.kind === 'physical').length)
 const digitalCount = computed(() => store.assets.filter((asset) => asset.kind === 'digital').length)
 const activeTopics = computed(() =>
-  topics.value.filter((topic) => !['archived', 'teacherRejected', 'schoolRejected'].includes(topic.status)),
+  topics.value.filter((topic) => ['draft','returned'].includes(topic.status)),
 )
 const awaitingReview = computed(() =>
-  topics.value.filter((topic) => ['submitted', 'teacherApproved'].includes(topic.status)).length,
+  topics.value.filter((topic) => ['submitted'].includes(topic.status)).length,
 )
 
 const pendingItems = computed(() => {
@@ -60,11 +60,6 @@ const pendingItems = computed(() => {
   const stateHint: Partial<Record<Summary['status'], string>> = {
     draft: '继续完善方案与材料',
     returned: '按退回意见修改后重新提交',
-    submitted: '登记学校审批结果',
-    teacherApproved: '登记学校审批结果',
-    schoolApproved: '开始采购执行',
-    executing: '到货验收并办理资产入库',
-    accepted: '完成验收归档',
   }
   for (const topic of topics.value) {
     const hint = stateHint[topic.status]
@@ -234,9 +229,9 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
           <span class="metric-icon violet"><ClipboardList /></span>
         </header>
         <div class="metric-number"><NumberTicker :value="activeTopics.length" /></div>
-        <footer>{{ awaitingReview }} 个待登记学校结果</footer>
+        <footer>{{ awaitingReview }} 个已定稿</footer>
       </RouterLink>
-      <RouterLink :to="{ name: 'materials', query: { filter: 'review' } }" class="metric-card">
+      <RouterLink :to="{ name: 'materials', query: { filter: 'all' } }" class="metric-card">
         <header>
           <span>待处理事项</span>
           <span class="metric-icon green"><CheckCircle2 /></span>
@@ -258,7 +253,7 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
           </div>
           <div v-if="topicsLoading && !topics.length" class="panel-body muted">正在读取采购话题…</div>
           <p v-else-if="topicsError" class="error" style="margin: 12px 15px">{{ topicsError }}</p>
-          <Empty v-else-if="!topics.length" title="还没有采购话题" detail="从「物料材料」创建首个采购话题，邀请同学协同选材并提交正式申报。">
+          <Empty v-else-if="!topics.length" title="还没有采购话题" detail="从「物料申报」创建首个采购话题，邀请同学协同选材并生成申请 PDF。">
             <RouterLink :to="{ name: 'materials', query: { create: '1' } }" class="button primary">新建采购话题</RouterLink>
           </Empty>
           <div v-else class="recent-topics">
@@ -272,7 +267,7 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
               <span class="detail-label grow">
                 <b class="ellip">{{ topic.title || '未命名采购话题' }}</b>
                 <small class="ellip">
-                  {{ topic.applicationNo || topic.id }} · {{ topic.author || '未填写' }} → {{ topic.teacher || '未指定老师' }}
+                  {{ topic.applicationNo || topic.id }} · {{ topic.author || '未填写' }}{{ topic.partner ? ' / '+topic.partner : '' }}
                   · ¥{{ money(topic.budgetCents) }}
                 </small>
               </span>
@@ -354,7 +349,7 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
             </div>
             <RouterLink :to="{ name: 'assets' }" class="text-button">资产管理 <ArrowRight /></RouterLink>
           </div>
-          <Empty v-if="!categoryStats.length" title="暂无资产档案" detail="采购验收后会自动生成资产，也可手动录入。" />
+          <Empty v-if="!categoryStats.length" title="暂无资产档案" detail="添加首个资产档案。" />
           <div v-else class="category-bars panel-body">
             <div v-for="item in categoryStats" :key="item.name" class="category-bar">
               <span class="ellip">{{ item.name }}</span>
@@ -366,7 +361,7 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
       </div>
     </div>
     <footer class="row dashboard-foot">
-      <span>Studio OS · v0.4.0</span>
+      <span>Studio OS · v0.5.0</span>
       <span>{{ demo ? '演示数据' : store.session ? '共享 FastAPI 服务 · ' + store.session.baseUrl : '本地 SQLite 工作区' }}</span>
     </footer>
   </div>

@@ -1,6 +1,6 @@
 {
   "name": "studio-os",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,13 +15,17 @@
     "echarts": "^6",
     "jspdf": "^4.2.1",
     "lucide-vue-next": "^0.468.0",
+    "pdfjs-dist": "^5.4.624",
     "pinia": "^3",
+    "qrcode": "^1.5.4",
     "vue": "^3",
     "vue-router": "^4"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
+    "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^6",
+    "prettier": "^3.10.3",
     "typescript": "~5.9.3",
     "vite": "^7",
     "vue-tsc": "^3"

@@ -44,10 +44,13 @@ export function remoteProposals(session: SharedSession): ProposalRepository {
         method: 'POST',
         body: { version, operationId: operationId(), change },
       }).then(normalizeDetail),
-    exportContext: (id, draft) =>
-      call<ExportContext>(topic(id) + '/export-context?draft=' + (draft ? '1' : '0')).then(
-        normalizeExportContext,
-      ),
+    exportContext: (id, draft, revision) =>
+      call<ExportContext>(
+        topic(id) +
+          '/export-context?draft=' +
+          (draft ? '1' : '0') +
+          (revision ? '&revision=' + revision : ''),
+      ).then(normalizeExportContext),
     saveExport: (format: ExportFormat, filename: string, bytes: Uint8Array) =>
       invoke('proposal_save_export', { format, filename, bytes: Array.from(bytes) }),
     users: (query, role = '') => {

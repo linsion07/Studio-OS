@@ -6,7 +6,7 @@
   --accent:#5547bc;--accent-text:#5143b5;--accent-soft:#edeafd;--on-accent:#ffffff;
   --good:#206c53;--good-soft:#e7f4ee;--warn:#855113;--warn-soft:#fff1d9;--bad:#a33847;--bad-soft:#fdebef;
   --chart-bar:#d5cef6;--chart-hover:#ab9dec;--shadow:0 14px 42px #18163726;
-  --fast:120ms;--normal:190ms;--sheet:240ms;--ease:cubic-bezier(.2,.65,.28,1);
+  --fast:80ms;--normal:180ms;--sheet:220ms;--ease:cubic-bezier(.2,.65,.28,1);
   --radius:11px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;
 }
 :root[data-theme="dark"] {
@@ -135,7 +135,7 @@ label.field small{font-weight:400}
 .empty strong{color:var(--text)}
 .empty-icon,.module-mark,.metric-icon,.mini-icon{display:grid;place-items:center;width:31px;height:31px;border-radius:8px;background:var(--accent-soft);color:var(--accent-text);flex:none}
 .empty-icon svg,.metric-icon svg,.mini-icon svg{width:16px;height:16px}
-.page-enter-active,.page-leave-active{transition:opacity var(--normal) var(--ease),transform var(--normal) var(--ease)}
+.page-enter-active,.page-leave-active{transition:opacity var(--sheet) var(--ease),transform var(--sheet) var(--ease)}
 .page-enter-from,.page-leave-to{opacity:0;transform:translateY(4px)}
 @keyframes dialog-enter{from{opacity:0;transform:translateY(8px) scale(.99)}}
 @keyframes fade-in{from{opacity:0}}
