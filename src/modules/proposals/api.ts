@@ -337,8 +337,12 @@ export const changeTypeLabels: Record<string, string> = {
 
 export const subtotal = (item: Material) =>
   Math.floor((item.quantityMilli * item.priceCents + 500) / 1000)
+// A missing or unverified price/quantity contributes zero, including after rounding.
+export const awaitingPrice = (item: Material) => subtotal(item) <= 0
+export const purchasedMaterials = (content: Content) =>
+  content.materials.filter((item) => !item.alternative && !awaitingPrice(item))
 export const budget = (content: Content) =>
-  content.materials.filter((item) => !item.alternative).reduce((sum, item) => sum + subtotal(item), 0)
+  purchasedMaterials(content).reduce((sum, item) => sum + subtotal(item), 0)
 export const alternativesTotal = (content: Content) =>
   content.materials.filter((item) => item.alternative).reduce((sum, item) => sum + subtotal(item), 0)
 export const money = (cents: number) =>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AboutStudio from './AboutStudio.vue'
 import ModelSettings from './proposals/ModelSettings.vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -28,6 +29,7 @@ const department=ref(store.settings.department||'')
 const studio = ref(store.settings.studio)
 const school = ref(store.settings.school)
 const busy = ref(false)
+const aboutOpen = ref(false)
 const error = ref('')
 const logoError = ref('')
 const logoBusy = ref(false)
@@ -238,7 +240,7 @@ async function toggleDemo(next: boolean) {
         <h1>系统设置</h1>
         <p>管理账号与共享服务、学校与工作室信息、PDF 模板、外观与本地数据。</p>
       </div>
-      <span class="tag accent">v0.5.0</span>
+      <span class="tag accent">v0.5.1</span>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
@@ -460,10 +462,15 @@ async function toggleDemo(next: boolean) {
             <span class="detail-label"><b>共享服务数据</b><small>账号、话题、申报历史、评论与通知保存在服务端 SQLite，客户端按权限访问</small></span>
             <span class="tag">FastAPI</span>
           </div>
-          <div class="settings-row"><b>应用版本</b><span class="tag">0.5.0</span></div>
+          <div class="settings-row">
+            <span class="detail-label"><b>关于 Studio OS</b><small>版本与开发团队</small></span>
+            <button class="button" @click="aboutOpen = true">查看关于 <ArrowRight :size="15" /></button>
+          </div>
         </section>
       </div>
     </div>
+
+    <AboutStudio v-if="aboutOpen" @close="aboutOpen = false" />
 
     <Dialog v-if="showGuide" title="部署共享协作服务" wide @close="showGuide = false">
       <div class="dialog-body guide-body">

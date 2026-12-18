@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
           <span>
             <b class="ellip">{{ roleText }}</b>
             <small>
-              {{ store.settings.demo ? '演示模式 · v0.5.0' : store.session ? '共享协作 · v0.5.0' : '本机 SQLite · v0.5.0' }}
+              {{ store.settings.demo ? '演示模式 · v0.5.1' : store.session ? '共享协作 · v0.5.1' : '本机 SQLite · v0.5.1' }}
             </small>
           </span>
         </RouterLink>

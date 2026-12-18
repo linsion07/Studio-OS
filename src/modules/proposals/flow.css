@@ -157,11 +157,11 @@ summary.panel-head {
 }
 .goodsrow {
   display: grid;
-  grid-template-columns: 20px minmax(105px, 1fr) 64px 48px 79px 78px 48px 30px 30px;
+  grid-template-columns: 25px minmax(105px, 1fr) 62px 42px 82px 83px 79px 30px 30px;
   align-items: center;
   padding: 9px 12px;
   gap: 6px;
-  min-width: 590px;
+  min-width: 606px;
   font-size: 0.88rem;
 }
 .goodsrow input:not([type='checkbox']) {
@@ -191,16 +191,148 @@ summary.panel-head {
   color: var(--muted);
   font-size: 0.82rem;
 }
-.goodsrow .tag {
-  border: 0;
-  justify-content: center;
-  min-height: 27px;
+.goodsrow .goods-number {
+  text-align: right;
+  padding-inline: 5px;
 }
-.goodsrow .tag:hover {
-  outline: 1px solid var(--accent);
+.goodsrow .goods-unit,
+.goods-status-heading,
+.goods-actions-heading {
+  text-align: center;
+}
+.goods-actions-heading {
+  grid-column: span 2;
+}
+.goodsrow .material-state {
+  justify-content: center;
+  justify-self: stretch;
+  min-height: 28px;
+  border: 1px solid transparent;
+  transition:
+    background-color var(--normal) var(--ease),
+    color var(--normal) var(--ease),
+    border-color var(--normal) var(--ease),
+    transform var(--normal) var(--ease);
+}
+.goodsrow .material-state:hover:not(:disabled) {
+  border-color: currentColor;
+}
+.goodsrow .material-state:active:not(:disabled) {
+  transform: scale(0.975);
+  transition-duration: var(--fast);
+}
+.goodsrow .unverified-price::placeholder {
+  color: var(--warn);
+  opacity: 1;
 }
 .goodsrow .tabular {
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goodsitem .goodsrow,
+.goodsitem .meta {
+  transition: background-color var(--normal) var(--ease);
+}
+.goodsitem.is-checked .goodsrow,
+.goodsitem.is-checked .meta {
+  background-color: var(--accent-soft);
+}
+.material-checkbox {
+  position: relative;
+  inline-size: 25px;
+  block-size: 28px;
+  display: grid;
+  place-items: center;
+}
+.material-checkbox input[type='checkbox'] {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.material-checkbox-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 16px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--on-accent);
+  pointer-events: none;
+  transition:
+    background-color var(--normal) var(--ease),
+    border-color var(--normal) var(--ease),
+    transform var(--normal) var(--ease);
+}
+.material-checkbox-mark svg {
+  opacity: 0;
+  transform: scale(0.65);
+  transition:
+    opacity var(--fast) var(--ease),
+    transform var(--normal) var(--ease);
+}
+.material-checkbox input:is(:checked, :indeterminate) + span {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.material-checkbox input:is(:checked, :indeterminate) + span svg {
+  opacity: 1;
+  transform: scale(1);
+}
+.material-checkbox input:hover:not(:disabled) + span {
+  border-color: var(--accent);
+}
+.material-checkbox input:active:not(:disabled) + span {
+  transform: scale(0.9);
+  transition-duration: var(--fast);
+}
+.material-checkbox input:focus-visible + span {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.material-checkbox input:disabled + span {
+  opacity: 0.55;
+}
+@media (forced-colors: active) {
+  .material-checkbox input[type='checkbox'] {
+    position: static;
+    inline-size: 16px;
+    block-size: 16px;
+    opacity: 1;
+  }
+  .material-checkbox-mark {
+    display: none;
+  }
+}
+.goods-expander svg {
+  transition: transform var(--normal) var(--ease);
+}
+.goods-expander[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.material-detail {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.material-detail-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+.material-detail-enter-active,
+.material-detail-leave-active {
+  transition:
+    grid-template-rows var(--sheet) var(--ease),
+    opacity var(--fast) var(--ease);
+}
+.material-detail-enter-from,
+.material-detail-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
 }
 .goodsitem,
 .batch,
@@ -217,11 +349,82 @@ summary.panel-head {
 .meta {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
   gap: 12px;
   padding: 14px 17px;
 }
 .meta .reason {
   grid-column: span 3;
+}
+.meta .field input,
+.material-image > :is(.button, .icon-button),
+.material-image img {
+  height: 34px;
+  min-height: 34px;
+}
+.material-image {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 0;
+}
+.material-image img {
+  width: 34px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.material-image .image-action {
+  position: relative;
+  justify-content: center;
+}
+.material-image .image-action:focus-within {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.material-image .image-action input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.batch {
+  flex-wrap: wrap;
+}
+.batch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: max-content;
+}
+.batch-label svg {
+  color: var(--good);
+  animation: reveal var(--normal) var(--ease);
+}
+.budget-breakdown {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+.budget-breakdown > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.budget-breakdown dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.budget-pending {
+  color: var(--warn);
 }
 .batch,
 .event5 {
@@ -270,7 +473,6 @@ summary.panel-head {
 }
 .flow .paper,
 .flow .event5,
-.meta,
 .flow .more .panel {
   animation: reveal var(--sheet) var(--ease);
 }

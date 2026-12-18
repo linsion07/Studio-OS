@@ -139,7 +139,6 @@ async function run(page = false) {
             ' 元' +
             (coupon ? '，条件价 ' + coupon : ''),
         )
-      if (i > 0) m.alternative = true
       return m
     })
     items.value = rows
@@ -209,11 +208,11 @@ function submit() {
       </template>
       <template v-else
         ><h2>核对 {{ items.length }} 件商品</h2>
-        <p>空白字段需自行核实。第 2 件起默认作为备选，点击「备选」可选定。</p>
+        <p>空白字段需自行核实。识别结果默认作为备选。核对后点击「备选」或勾选多项并纳入采购。</p>
         <small v-for="t in tips" :key="t">{{ t }}</small>
         <Materials
           expanded
-          :items="items"
+          v-model:items="items"
           @remove="(ids) => (items = items.filter((m) => !ids.includes(m.id)))"
       /></template>
       <p role="alert" v-if="error" class="error">{{ error }}</p>

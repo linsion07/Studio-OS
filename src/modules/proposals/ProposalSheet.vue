@@ -18,12 +18,16 @@ import {
 } from 'lucide-vue-next'
 import Dialog from '../../ui/Dialog.vue'
 import Pager from '../../ui/Pager.vue'
+import NumberTicker from '../../ui/NumberTicker.vue'
 import { useWorkspace } from '../../store'
 import type { SharedUser } from '../../shared'
 import { useProposalRepository } from './repository'
 import {
   normalizeContent,
   budget,
+  alternativesTotal,
+  awaitingPrice,
+  purchasedMaterials,
   subtotal,
   money,
   topicCategories,
@@ -96,7 +100,10 @@ let previous = '',
   checkpoint = 0
 const dirty = computed(() => !!p.value && raw() !== JSON.stringify(p.value.content))
 const warnings = computed(() => issues(draft.value))
-const chosen = computed(() => draft.value.materials.filter((m) => !m.alternative))
+const chosen = computed(() => purchasedMaterials(draft.value))
+const pendingPriceCount = computed(() => draft.value.materials.filter(awaitingPrice).length)
+const alternativeCount = computed(() => draft.value.materials.filter((m) => m.alternative).length)
+const formatYuan = (cents: number) => '¥' + money(cents)
 const signature = computed(() => !dirty.value && confirmed.value)
 function reset(s: string) {
   previous = s
@@ -435,7 +442,7 @@ async function preview(draftMode = false, revision?: number) {
     busy.value = false
   }
 }
-function closeFile(){
+function closeFile() {
   modal.value = ''
   pdf.value = undefined
 }
@@ -648,21 +655,21 @@ function next() {
             <div class="row inset" v-if="removed" role="status">
               已移除材料<button class="text-button" @click="travel()">撤销</button>
             </div>
-            <Materials ref="materials" :items="draft.materials" @remove="remove" />
+            <Materials ref="materials" v-model:items="draft.materials" @remove="remove" />
             <div v-if="!draft.materials.length" class="inset emptywork">
               <ScanLine />
               <h2>添加第一件商品</h2>
               <p>导入截图、链接或文字，也可以直接填写商品。</p>
             </div>
             <div class="inset stack">
-              <small>展开行尾箭头补充品牌、来源和图片。仅选定项计入预算。</small>
+              <small>展开商品可补充来源与图片。备选和待核实金额不计入预算。</small>
               <details>
                 <summary>比较价格与规格 · {{ draft.materials.length }} 件</summary>
                 <div class="compare" v-for="m in draft.materials" :key="m.id">
                   <span>{{ m.name }} · {{ m.brand }} {{ m.specification }} {{ m.model }}</span
                   ><span>¥{{ money(m.priceCents) }} / {{ m.unit }}</span
                   ><button class="button" @click="m.alternative = !m.alternative">
-                    {{ m.alternative ? '选定' : '转为备选' }}
+                    {{ m.alternative ? '纳入采购' : '转为备选' }}
                   </button>
                 </div>
               </details>
@@ -736,11 +743,22 @@ function next() {
           >
         </section>
         <aside class="panel rail">
-          <div>
-            <small>预计预算 · 人民币</small><strong class="amount">¥{{ money(budget(draft)) }}</strong
-            ><small
-              >{{ chosen.length }} 项选定　{{ draft.materials.length - chosen.length }} 项备选</small
-            >
+          <div class="budget-summary">
+            <small>预计预算 · 人民币</small>
+            <strong class="amount"><NumberTicker :value="budget(draft)" :format="formatYuan" /></strong>
+            <small>{{ chosen.length }} 项已选购</small>
+            <dl class="budget-breakdown">
+              <div>
+                <dt>
+                  备选商品 <small>· {{ alternativeCount }} 项</small>
+                </dt>
+                <dd><NumberTicker :value="alternativesTotal(draft)" :format="formatYuan" /></dd>
+              </div>
+              <div>
+                <dt title="数量或单价待核实的商品">待核实</dt>
+                <dd :class="{ 'budget-pending': pendingPriceCount > 0 }">{{ pendingPriceCount }} 项</dd>
+              </div>
+            </dl>
           </div>
           <div class="stack">
             <h2>参与人员</h2>

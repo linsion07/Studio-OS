@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf'
 import QRCode from 'qrcode'
-import { budget, money, subtotal, type Proposal } from './api'
+import { budget, money, subtotal, purchasedMaterials, type Proposal } from './api'
 import type { Settings } from '../../types'
 export type Options = Pick<
   Settings,
@@ -59,7 +59,7 @@ export async function generate(p: Proposal, o: Options) {
   d.addFont('NotoSC.ttf', 'Noto', 'normal')
   d.setFont('Noto')
   const c = p.content,
-    items = c.materials.filter((m) => !m.alternative),
+    items = purchasedMaterials(c),
     total = budget(c),
     date = new Date(p.updatedAt)
   const mode = o.sample ? '示例 · 非正式申请' : o.draft ? '草稿 · 不可提交' : '正式版'

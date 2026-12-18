@@ -1,10 +1,17 @@
 # Studio OS
 
-Studio OS 是面向高校工作室研发与采购管理的 Windows 桌面应用（Tauri 2 + Vue 3 + TypeScript + Rust，v0.5.0），提供工作台、物料申报协同申报、资产管理、消息中心、GitHub 只读浏览与系统设置。
+Studio OS 是面向高校工作室研发与采购管理的 Windows 桌面应用（Tauri 2 + Vue 3 + TypeScript + Rust，v0.5.1），提供工作台、物料申报协同申报、资产管理、消息中心、GitHub 只读浏览与系统设置。
+
+## 开发团队
+
+| 职责 | 成员 |
+| --- | --- |
+| 项目负责人 | [linsion07](https://github.com/linsion07) |
+| AI 协作开发 | [OpenAI Codex](https://openai.com/codex/) · [Qoder](https://qoder.com/en) |
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/linsion07/Studio-OS/releases) 下载 `Studio-OS_0.5.0_x64_Setup.exe`（若当前环境未能构建安装包，请使用 Windows 工具链按下方命令构建）。安装包内置 WebView2 引导程序。应用数据保存在 `%APPDATA%\com.linsion.studioos\studio.sqlite3`，GitHub Token 由 Windows 凭据管理器保存。
+从 [GitHub Releases](https://github.com/linsion07/Studio-OS/releases) 下载 `Studio-OS_0.5.1_x64_Setup.exe`（若当前环境未能构建安装包，请使用 Windows 工具链按下方命令构建）。安装包内置 WebView2 引导程序。应用数据保存在 `%APPDATA%\com.linsion.studioos\studio.sqlite3`，GitHub Token 由 Windows 凭据管理器保存。
 
 ## 功能
 

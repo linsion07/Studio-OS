@@ -1,6 +1,6 @@
 [package]
 name = "studio-os"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 
 [build-dependencies]
@@ -15,3 +15,4 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 keyring = { version = "3", features = ["windows-native"] }
 tokio = { version = "1", features = ["sync", "macros"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"

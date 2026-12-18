@@ -1,1 +1,24 @@
-{"identifier":"main","description":"Local application window","windows":["main"],"permissions":["core:window:allow-set-fullscreen"]}
+{
+  "identifier": "main",
+  "description": "Local application window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:window:allow-set-fullscreen",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://github.com/linsion07"
+        },
+        {
+          "url": "https://openai.com/codex/"
+        },
+        {
+          "url": "https://qoder.com/en"
+        }
+      ]
+    }
+  ]
+}

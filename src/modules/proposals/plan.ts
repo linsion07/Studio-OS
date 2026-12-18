@@ -1,6 +1,10 @@
 import { normalizeContent, subtotal, type Content, type Material } from './api'
 export function blank(): Material {
-  return { ...normalizeContent({ materials: [{} as Material] }).materials[0], id: crypto.randomUUID() }
+  return {
+    ...normalizeContent({ materials: [{} as Material] }).materials[0],
+    id: crypto.randomUUID(),
+    alternative: true,
+  }
 }
 export function validUrl(v: string) {
   try {
@@ -23,7 +27,7 @@ export function issues(c: Content) {
   }
   if (!c.title.trim()) add('title', '填写标题')
   if (!c.purpose.trim()) add('purpose', '填写采购用途')
-  if (!c.materials.some((m) => !m.alternative)) add('add', '至少选定一件商品')
+  if (!c.materials.some((m) => !m.alternative)) add('add', '请将至少一件商品纳入采购')
   const seen = new Set<string>()
   c.materials.forEach((m, i) => {
     const check = (k: string, msg: string) => add(m.id + k, i + 1 + ' · ' + msg)
