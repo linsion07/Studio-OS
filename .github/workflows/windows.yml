@@ -1,0 +1,54 @@
+name: Windows check and release
+
+on:
+  push:
+    branches: [main, develop]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Check frontend
+        run: npm run build
+      - name: Check Rust formatting and tests
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          cargo +stable fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo +stable test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build Windows x64 installer
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $package = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauri = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargo = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if (@($package, $tauri, $cargo).Where({ $_ -ne $version }).Count) {
+            throw "Version mismatch for tag $env:GITHUB_REF_NAME"
+          }
+          npm run tauri -- build --bundles nsis --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bundle = Get-ChildItem 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
+          if (!$bundle) { throw "NSIS installer missing" }
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item -LiteralPath $bundle.FullName -Destination "release/Studio-OS_${version}_x64_Setup.exe"
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: Studio-OS-Windows-x64
+          path: release/*.exe
+          if-no-files-found: error

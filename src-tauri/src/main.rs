@@ -1,0 +1,35 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod adapters;
+mod db;
+mod proposals;
+
+use tauri::Manager;
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let path = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&path)?;
+            app.manage(db::Database::open(path.join("studio.sqlite3"))?);
+            app.manage(adapters::Services::new()?);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            db::workspace,
+            db::save_record,
+            db::delete_record,
+            adapters::save_connection,
+            adapters::query_service,
+            adapters::cancel_service,
+            proposals::proposal_list,
+            proposals::proposal_read,
+            proposals::proposal_snapshot,
+            proposals::proposal_mutate,
+            proposals::proposal_export_context,
+            proposals::proposal_save_export
+        ])
+        .run(tauri::generate_context!())
+        .expect("Studio OS failed to start");
+}

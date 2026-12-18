@@ -1,0 +1,18 @@
+[package]
+name = "studio-os"
+version = "0.2.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+keyring = { version = "3", features = ["windows-native"] }
+roxmltree = "0.20"
+tokio = { version = "1", features = ["sync", "macros"] }
+tauri-plugin-dialog = "2"
