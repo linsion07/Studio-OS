@@ -284,8 +284,17 @@ mod tests {
     #[test]
     fn validates_repository_segments_without_path_tricks() {
         assert_eq!(repo_parts("owner/repo").unwrap(), ("owner", "repo"));
-        assert_eq!(repo_parts("studio-os/ui_lib.js").unwrap(), ("studio-os", "ui_lib.js"));
-        for invalid in ["owner", "owner/../x", "owner/a b", "/repo", "owner/repo/extra"] {
+        assert_eq!(
+            repo_parts("studio-os/ui_lib.js").unwrap(),
+            ("studio-os", "ui_lib.js")
+        );
+        for invalid in [
+            "owner",
+            "owner/../x",
+            "owner/a b",
+            "/repo",
+            "owner/repo/extra",
+        ] {
             assert!(repo_parts(invalid).is_none(), "{invalid}");
         }
     }

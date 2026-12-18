@@ -38,7 +38,14 @@ fn migrate_v3(db: &mut Connection) -> rusqlite::Result<()> {
             .to_string();
         let physical = matches!(
             category.as_str(),
-            "设备" | "工具" | "开发板" | "电子元器件" | "板材" | "耗材" | "实体资产" | "其他实体资产"
+            "设备"
+                | "工具"
+                | "开发板"
+                | "电子元器件"
+                | "板材"
+                | "耗材"
+                | "实体资产"
+                | "其他实体资产"
         );
         let mut changed = false;
         if object
@@ -130,7 +137,10 @@ fn migrate_v3(db: &mut Connection) -> rusqlite::Result<()> {
                 changed = true;
             }
         }
-        if let Some(content) = object.get_mut("content").and_then(|value| value.as_object_mut()) {
+        if let Some(content) = object
+            .get_mut("content")
+            .and_then(|value| value.as_object_mut())
+        {
             for (key, value) in [
                 ("background", json!("")),
                 ("necessity", json!("")),
@@ -146,7 +156,9 @@ fn migrate_v3(db: &mut Connection) -> rusqlite::Result<()> {
                     changed = true;
                 }
             }
-            if let Some(materials) = content.get_mut("materials").and_then(|value| value.as_array_mut())
+            if let Some(materials) = content
+                .get_mut("materials")
+                .and_then(|value| value.as_array_mut())
             {
                 for (index, material) in materials.iter_mut().enumerate() {
                     if let Some(fields) = material.as_object_mut() {
@@ -160,10 +172,7 @@ fn migrate_v3(db: &mut Connection) -> rusqlite::Result<()> {
                             fields.insert("id".into(), json!(format!("m{index}")));
                             material_changed = true;
                         }
-                        for (key, value) in [
-                            ("model", json!("")),
-                            ("alternativeTo", json!("")),
-                        ] {
+                        for (key, value) in [("model", json!("")), ("alternativeTo", json!(""))] {
                             if !fields.contains_key(key) {
                                 fields.insert(key.into(), value);
                                 material_changed = true;
@@ -430,7 +439,8 @@ mod tests {
         {
             let conn = Connection::open(&path).unwrap();
             conn.execute_batch(include_str!("schema.sql")).unwrap();
-            conn.execute_batch(include_str!("proposals/schema.sql")).unwrap();
+            conn.execute_batch(include_str!("proposals/schema.sql"))
+                .unwrap();
             conn.execute(
                 "INSERT INTO records(kind,id,data) VALUES('asset','legacy',?1)",
                 [json!({
@@ -480,9 +490,11 @@ mod tests {
         assert_eq!(asset["name"], "旧资产");
         let proposal: Value = serde_json::from_str(
             &conn
-                .query_row("SELECT document FROM proposals WHERE id='topic-1'", [], |row| {
-                    row.get::<_, String>(0)
-                })
+                .query_row(
+                    "SELECT document FROM proposals WHERE id='topic-1'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
                 .unwrap(),
         )
         .unwrap();

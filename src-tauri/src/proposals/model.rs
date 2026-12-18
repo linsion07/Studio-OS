@@ -401,15 +401,19 @@ fn text(value: &str, limit: usize, required: bool) -> Result<(), &'static str> {
 
 fn valid_date(value: &str) -> bool {
     let mut parts = value.split('-');
-    let Some((year, month, day)) = parts.next().zip(parts.next()).zip(parts.next()).and_then(
-        |((y, m), d)| {
-            Some((
-                y.parse::<i32>().ok()?,
-                m.parse::<u32>().ok()?,
-                d.parse::<u32>().ok()?,
-            ))
-        },
-    ) else {
+    let Some((year, month, day)) =
+        parts
+            .next()
+            .zip(parts.next())
+            .zip(parts.next())
+            .and_then(|((y, m), d)| {
+                Some((
+                    y.parse::<i32>().ok()?,
+                    m.parse::<u32>().ok()?,
+                    d.parse::<u32>().ok()?,
+                ))
+            })
+    else {
         return false;
     };
     let days = match month {
@@ -778,10 +782,9 @@ impl Proposal {
                 self.status = Status::Executing;
                 "started"
             }
-            Change::Accept {
-                note: body,
-                items,
-            } if self.status == Status::Executing && self.member(role) => {
+            Change::Accept { note: body, items }
+                if self.status == Status::Executing && self.member(role) =>
+            {
                 text(&body, 1600, false)?;
                 self.validate_acceptance(&items)?;
                 note = body.trim().into();
@@ -789,7 +792,9 @@ impl Proposal {
                 self.status = Status::Accepted;
                 "accepted"
             }
-            Change::Archive { note: body } if self.status == Status::Accepted && self.member(role) => {
+            Change::Archive { note: body }
+                if self.status == Status::Accepted && self.member(role) =>
+            {
                 text(&body, 1600, true)?;
                 self.status = Status::Archived;
                 note = body.trim().into();
@@ -1058,13 +1063,7 @@ mod tests {
         p.advance(Role::Initiator, Change::ArchiveTopic, 4).unwrap();
         assert_eq!(p.status, Status::Archived);
         assert!(p
-            .advance(
-                Role::Initiator,
-                Change::Save {
-                    content: content()
-                },
-                5
-            )
+            .advance(Role::Initiator, Change::Save { content: content() }, 5)
             .is_err());
     }
 
@@ -1125,9 +1124,7 @@ mod tests {
                 5,
             )
             .unwrap();
-        proposal
-            .advance(Role::Initiator, Change::Start, 6)
-            .unwrap();
+        proposal.advance(Role::Initiator, Change::Start, 6).unwrap();
         assert!(proposal
             .advance(
                 Role::Initiator,

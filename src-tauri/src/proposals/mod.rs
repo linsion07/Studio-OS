@@ -414,7 +414,11 @@ fn apply_inbound(
                         .and_then(|v| v.as_str())
                         .map(|s| s.is_empty())
                         .unwrap_or(true);
-                    if empty_proposal && !proposal.inbound_assets.iter().any(|r| r.asset_id == asset_id)
+                    if empty_proposal
+                        && !proposal
+                            .inbound_assets
+                            .iter()
+                            .any(|r| r.asset_id == asset_id)
                     {
                         object.insert("proposalId".into(), json!(proposal.id));
                     }
@@ -569,7 +573,10 @@ fn notify(tx: &Connection, proposal: &Proposal, event: &Event) -> rusqlite::Resu
             "新评价",
             format!(
                 "{} 对「{}」评价 {} 分：{}",
-                event.name, title, event.score.unwrap_or(0), event.note
+                event.name,
+                title,
+                event.score.unwrap_or(0),
+                event.note
             ),
             "all",
         )?,
@@ -692,7 +699,9 @@ fn mutate(
             return Ok(Err("话题不存在"));
         }
         let date: String =
-            tx.query_row("SELECT strftime('%Y%m%d','now','localtime')", [], |r| r.get(0))?;
+            tx.query_row("SELECT strftime('%Y%m%d','now','localtime')", [], |r| {
+                r.get(0)
+            })?;
         let seq: i64 = tx.query_row("SELECT COUNT(*)+1 FROM proposals", [], |r| r.get(0))?;
         let application_no = format!("CG-{date}-{seq:03}");
         match Proposal::create(
@@ -736,7 +745,8 @@ fn mutate(
             return Ok(Err("所选执行项目已不存在"));
         }
         for (kind, id) in [("task", &links.task_id), ("asset", &links.asset_id)] {
-            if !id.is_empty() && record_project(&tx, kind, id)?.as_ref() != Some(&links.project_id) {
+            if !id.is_empty() && record_project(&tx, kind, id)?.as_ref() != Some(&links.project_id)
+            {
                 return Ok(Err("关联的待办及资产必须属于同一项目，或均为独立记录"));
             }
         }
@@ -1044,7 +1054,11 @@ mod tests {
         assert_eq!(current.revision, 3);
         assert!(!current.author_confirmed);
         let notices: i64 = conn
-            .query_row("SELECT count(*) FROM records WHERE kind='notice'", [], |r| r.get(0))
+            .query_row(
+                "SELECT count(*) FROM records WHERE kind='notice'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert!(notices >= 2);
     }
@@ -1257,7 +1271,10 @@ mod tests {
             .query_row(
                 "SELECT data FROM records WHERE kind='asset' AND id=?1",
                 [&created_id],
-                |r| serde_json::from_str(&r.get::<_, String>(0)?).map_err(|_| rusqlite::Error::InvalidQuery),
+                |r| {
+                    serde_json::from_str(&r.get::<_, String>(0)?)
+                        .map_err(|_| rusqlite::Error::InvalidQuery)
+                },
             )
             .unwrap();
         assert_eq!(created["quantityMilli"], 2000);
@@ -1267,7 +1284,10 @@ mod tests {
             .query_row(
                 "SELECT data FROM records WHERE kind='asset' AND id='old-solder'",
                 [],
-                |r| serde_json::from_str(&r.get::<_, String>(0)?).map_err(|_| rusqlite::Error::InvalidQuery),
+                |r| {
+                    serde_json::from_str(&r.get::<_, String>(0)?)
+                        .map_err(|_| rusqlite::Error::InvalidQuery)
+                },
             )
             .unwrap();
         assert_eq!(solder["quantityMilli"], 4000);
