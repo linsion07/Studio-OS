@@ -21,6 +21,9 @@ import {
 } from './api'
 import './proposals.css'
 
+import {useAssistant} from '../ai/assistant'
+import {ScanLine} from 'lucide-vue-next'
+const assistant=useAssistant()
 const store = useWorkspace()
 const repo = useProposalRepository()
 const route = useRoute()
@@ -229,7 +232,7 @@ useDirectory(()=>[
         <button class="icon-button" :disabled="loading" aria-label="刷新话题列表" @click="load">
           <RefreshCw />
         </button>
-        <button class="button primary" :disabled="demo" @click="openCreate"><Plus />新建采购话题</button>
+        <div class="row"><button class="button" :disabled="demo" @click="assistant.openImport('draft')"><ScanLine/>智能导入</button><button class="button primary" :disabled="demo" @click="openCreate"><Plus />新建采购话题</button></div>
       </div>
     </header>
 

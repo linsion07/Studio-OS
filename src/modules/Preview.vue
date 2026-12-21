@@ -18,6 +18,7 @@ import CommandMenu from '../ui/CommandMenu.vue'
 import Dialog from '../ui/Dialog.vue'
 import NumberTicker from '../ui/NumberTicker.vue'
 
+const selected = ref(false)
 const dialog = ref(false)
 const menu = ref<InstanceType<typeof CommandMenu>>()
 const sample = () => ['开发板', '传感器', '连接线'].map((label, id) => ({ label, id, checked: id === 0 }))
@@ -80,6 +81,14 @@ useDirectory(() => [
     </header>
     <section id="feedback">
       <h2>控件与反馈</h2>
+      <div class="row wrap">
+        <div class="seg">
+          <button :aria-pressed="!selected" @click="selected=false">备选</button>
+          <button :aria-pressed="selected" @click="selected=true">纳入采购</button>
+        </div>
+        <span class="tabular">示例预算 ¥<NumberTicker :value="selected?24:0" /></span>
+        <small>3 包 × 100 个 · 入库 300 个</small>
+      </div>
       <div class="settings-row">
         <span class="detail-label"><b>按钮反馈</b><small>选择结果，点击保存查看状态过渡</small></span>
         <div class="row">

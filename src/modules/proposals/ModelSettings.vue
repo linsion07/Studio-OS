@@ -37,7 +37,7 @@ function remove() {
 <template>
   <details class="panel">
     <summary class="panel-head" style="cursor: pointer">
-      <h2 class="row"><ScanLine :size="17" />AI 商品识别</h2>
+      <h2 class="row"><ScanLine :size="17" />Studio AI 与商品识别</h2>
       <span class="tag">{{ model || '未配置' }} · 展开配置</span>
     </summary>
     <form @submit.prevent="profile({ base, model, key })" class="dialog-body form-grid">

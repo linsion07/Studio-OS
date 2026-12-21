@@ -1,8 +1,8 @@
 # Studio OS
 
-Studio OS 是面向高校工作室研发与采购管理的 Windows 桌面应用（Tauri 2 + Vue 3 + TypeScript + Rust，v0.6.0），提供工作台、物料协同申报、资产管理、消息中心、GitHub 只读浏览与系统设置。
+Studio OS 是面向高校工作室研发与采购管理的 Windows 桌面应用（Tauri 2 + Vue 3 + TypeScript + Rust，v0.7.0），提供工作台、物料协同申报、资产管理、消息中心、GitHub 只读监测、Studio AI 与系统设置。
 
-在「系统设置 → 外观与动效」切换经典或轻透，打开「组件预览」试用控件。Ctrl+B 收放目录，Ctrl+K 搜索，Alt+1–5 切换模块。参见 [设计系统](DESIGN_SYSTEM.md)、[侧栏](SIDEBAR_DESIGN.md) 与 [动效](MOTION_DESIGN.md)。
+在「系统设置 → 外观与动效」切换经典或轻透，打开「组件预览」试用控件。Ctrl+B 收放目录，Ctrl+K 搜索，Alt+1–6 切换模块，Ctrl+J 呼出助手，Ctrl+Shift+V 从剪贴板导入商品。参见 [设计系统](DESIGN_SYSTEM.md)、[侧栏](SIDEBAR_DESIGN.md) 与 [动效](MOTION_DESIGN.md)。
 
 ## 开发团队
 
@@ -13,15 +13,18 @@ Studio OS 是面向高校工作室研发与采购管理的 Windows 桌面应用�
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/linsion07/Studio-OS/releases) 下载 `Studio-OS_0.6.0_x64_Setup.exe`（若当前环境未能构建安装包，请使用 Windows 工具链按下方命令构建）。安装包内置 WebView2 引导程序。应用数据保存在 `%APPDATA%\com.linsion.studioos\studio.sqlite3`，GitHub Token 由 Windows 凭据管理器保存。
+从 [GitHub Releases](https://github.com/linsion07/Studio-OS/releases) 下载 `Studio-OS_0.7.0_x64_Setup.exe`（若当前环境未能构建安装包，请使用 Windows 工具链按下方命令构建）。安装包内置 WebView2 引导程序。应用数据保存在 `%APPDATA%\com.linsion.studioos\studio.sqlite3`，GitHub Token 由 Windows 凭据管理器保存。
 
 ## 功能
 
 - **综合工作台**：资产统计与库存预警、GitHub 动态、物料申报进度、待处理事项与资产分类分布。
 - **物料申报** 支持个人或两人协作，从想法、选材、确认到 PDF 交付。输入标题即可开始。更改方案需重新确认，定稿后可重开新版本。请自行将文件交给老师。
-- **AI 导入** 在系统设置中配置 OpenAI 兼容服务（Base URL 含版本路径，需支持 chat/completions 与 JSON 对象）。截图需要视觉模型。仅粘贴已脱敏的商品内容，先检查再发送。公开网页读取失败请改用截图或文字。优惠价、截图价格与不确定内容请自行核实。
+- **Studio AI** 支持流式对话、停止生成和本机历史。可选择库存摘要或仓库快照填入输入框，确认发送后才调用模型。每次附带最近 10 条上下文。对话记录和仓库快照保存在本机 SQLite，使用共享电脑时请注意隐私。
+- **智能商品导入** 一次读取一个公开商品链接，或使用多件商品的文字、最多 6 张已裁剪的截图。不会登录平台或读取个人购物车。识别后检查价格、包装、库存和来源，可加入当前话题、新建采购草稿或按实收数量建立独立实体档案。默认备选不计预算，入库不会直接合并相似档案。
+- **模型配置** 在系统设置中配置 OpenAI 兼容服务（Base URL 含版本路径，需支持 chat/completions 与 JSON 对象）。截图需要视觉模型。仅粘贴已脱敏的商品内容，先检查再发送。公开网页读取失败请改用截图或文字。优惠价、截图价格与不确定内容请自行核实。
 - **资产管理**：实体/数字资产增删改查、编号 `AST-YYYYMMDD-序列`、库存与预警线、位置、状态、采购来源、关联申报、入库历史与防重复入库。
 - **消息中心**：协作邀请、评论/回复、申报与学校结果、资产入库通知，支持未读筛选、搜索与跳转话题。
+- **项目监测** 在 GitHub 开发中心选择连接，按 owner/repo 添加最多 20 个仓库。运行期间每 5、15、30 或 60 分钟检查，每类取首页最多 30 条，首次建立基线，此后可接收变动摘要。区分已关闭和已合并 PR，进度按开放里程碑的关闭事项占比计算。更新频繁时可能遗漏中间事件。接口超时保留旧快照，限流时延后检查。建议多仓库配置只读 Token。
 - **GitHub 开发中心**：仓库、提交、分支、Issue、Pull Request、Actions、Release 浏览，Token 通过凭据管理器保存，不写入数据库或导出。
 - **系统设置**：共享服务账号注册/登录与退出、学校/工作室/Logo、PDF 模板（公文式/紧凑）、主题与动效、GitHub 连接、演示模式。
 

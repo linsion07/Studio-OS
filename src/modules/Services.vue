@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Monitor from './github/Monitor.vue'
+import { useMonitor } from './github/monitor'
 import { useDirectory, jump } from '../design/navigation'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
@@ -28,6 +30,7 @@ interface GitItem {
   conclusion?: string
   updated_at?: string
   created_at?: string
+  merged_at?:string
   private?: boolean
   pull_request?: unknown
   html_url?: string
@@ -35,6 +38,7 @@ interface GitItem {
 }
 
 const store = useWorkspace()
+const monitor = useMonitor()
 const tabs = {
   repos: '仓库',
   commits: '提交',
@@ -169,7 +173,7 @@ function gitTitle(row: GitItem) {
 }
 function gitDetail(row: GitItem) {
   return (
-    row.description ||
+    (row.merged_at?'已合并 · '+row.merged_at.slice(0,10):'') || row.description ||
     row.commit?.author?.name ||
     row.conclusion ||
     row.status ||
@@ -285,7 +289,7 @@ const commitDays = computed(() => {
   })
 })
 useDirectory(()=>store.settings.demo?[{label:'仓库',rows:[{label:'示例仓库',run:()=>jump('demo-repos')}]}]:[
-  {label:'GitHub',rows:[{label:'连接配置',icon:Settings2,run:()=>jump('connections')},
+  {label:'GitHub',rows:[{label:'连接配置',icon:Settings2,run:()=>jump('connections')},{label:'项目监测',disabled:!selected.value,run:()=>jump('monitor')},
   ...(Object.keys(tabs) as GitTab[]).map(tab=>({label:tabs[tab],active:gitView.value===tab,disabled:!!operation.value||!selected.value||(tab!=='repos'&&!repo.value&&!repoInput.value.trim()),run:()=>openTab(tab)}))]}
 ])
 </script>
@@ -355,6 +359,7 @@ useDirectory(()=>store.settings.demo?[{label:'仓库',rows:[{label:'示例仓库
       </section>
 
       <template v-if="selected">
+        <Monitor :connection="id" @open="name=>openRepo({full_name:name})"/>
         <section class="panel">
           <div class="panel-head wrap">
             <div>
@@ -399,6 +404,7 @@ useDirectory(()=>store.settings.demo?[{label:'仓库',rows:[{label:'示例仓库
                       {{ gitTitle(item) }}
                     </button>
                     <b v-else>{{ gitTitle(item) }}</b>
+                    <button v-if="item.full_name" class="text-button" :disabled="monitor.running||monitor.tracks.some(t=>t.connectionId===id&&t.repo===item.full_name)" @click="monitor.track(id,item.full_name)">添加监测</button>
                   </td>
                   <td>{{ gitDetail(item) || '—' }}</td>
                   <td>{{ gitDate(item) || '—' }}</td>

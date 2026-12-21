@@ -24,6 +24,8 @@ jobs:
         run: npm ci
       - name: Check frontend
         run: npm run build
+      - name: Check GitHub monitoring
+        run: node --experimental-strip-types --test tests/monitor.test.mjs
       - name: Check Rust formatting and tests
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt

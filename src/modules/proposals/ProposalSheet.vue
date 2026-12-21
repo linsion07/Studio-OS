@@ -150,7 +150,14 @@ function travel(back = true) {
   removed.value = false
   changed()
 }
+const fromClipboard=ref(false)
 function keys(e: KeyboardEvent) {
+  if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='v'&&!modal.value&&!document.querySelector('dialog[open]')&&writable.value&&!busy.value&&!conflict.value){
+    e.preventDefault()
+    fromClipboard.value=true
+    modal.value='import'
+    return
+  }
   if (!(e.ctrlKey || e.metaKey) || modal.value || e.isComposing) return
   const key = e.key.toLowerCase()
   if (!['z', 'y'].includes(key)) return
@@ -598,7 +605,7 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
           <div class="panel-head">
             <h2>{{ ['采购想法', '材料清单', '最终方案', '工作室物料采购申请表'][step] }}</h2>
             <div class="row" v-if="step === 1 && writable">
-              <button class="button" @click="modal = 'import'"><ScanLine />AI 导入</button
+              <button class="button" @click="() => {fromClipboard=false;modal='import'}"><ScanLine />AI 导入</button
               ><button class="button" id="add" @click="append([blank()])"><Plus />快速添加</button>
             </div>
             <button v-if="step === 2 && writable" class="text-button" @click="go(0)">修改内容</button>
@@ -845,7 +852,7 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
       </div></template
     >
     <p v-else-if="busy" role="status">正在读取话题…</p>
-    <ImportGoods v-if="modal === 'import'" @add="append" @close="modal = ''" />
+    <ImportGoods :clipboard="fromClipboard" v-if="modal === 'import'" @add="append" @close="modal = ''" />
     <PdfPreviewDialog
       v-if="modal === 'pdf' && pdf"
       title="申请表预览"

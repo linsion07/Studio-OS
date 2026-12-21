@@ -5,6 +5,7 @@ import { sampleAssets, sampleTopics } from './demo'
 import {
   normalizeAsset,
   normalizeNotice,
+  type Asset,
   type Connection,
   type Notice,
   type RecordKind,
@@ -108,6 +109,12 @@ export const useWorkspace = defineStore('workspace', () => {
     if (isTauri()) await invoke('save_record', { record })
     else if (!import.meta.env.DEV) throw Error('请在桌面应用中打开')
     update(record)
+  }
+
+  async function receive(items:Asset[]){
+    if(settings.value.demo)throw Error('请先退出演示模式')
+    await invoke('receive_goods',{items})
+    for(const item of items)update({kind:'asset',id:item.id,data:{...item}})
   }
 
   async function remove(kind: 'asset' | 'notice' | 'task', id: string) {
@@ -247,6 +254,7 @@ export const useWorkspace = defineStore('workspace', () => {
     load,
     save,
     remove,
+    receive,
     saveConnection,
     changeSettings,
     message,

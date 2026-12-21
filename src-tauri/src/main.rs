@@ -3,6 +3,7 @@
 mod adapters;
 mod db;
 mod proposals;
+mod worktools;
 
 use tauri::Manager;
 
@@ -22,6 +23,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            worktools::workspace_cache,
+            worktools::receive_goods,
+            adapters::recognition::assistant::chat,
             db::workspace,
             db::save_record,
             db::delete_record,

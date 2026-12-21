@@ -5,7 +5,8 @@ import ModelSettings from './proposals/ModelSettings.vue'
 import { computed, ref, watch } from 'vue'
 import {version} from '../../package.json'
 import {PanelsTopLeft} from 'lucide-vue-next'
-import { RouterLink, useRouter } from 'vue-router'
+import {onMounted} from 'vue'
+import { RouterLink, useRouter,useRoute } from 'vue-router'
 import {
   ArrowRight,
   Cloud,
@@ -27,6 +28,8 @@ import { sharedApi, sharedRoleLabels } from '../shared'
 import Dialog from '../ui/Dialog.vue'
 
 const router=useRouter()
+const route=useRoute()
+onMounted(()=>{if(route.query.model)jump('model')})
 const store = useWorkspace()
 const applicant=ref(store.settings.applicant||'')
 const department=ref(store.settings.department||'')
@@ -240,7 +243,7 @@ useDirectory(()=>[
     {label:'外观与动效',icon:Monitor,run:()=>jump('appearance')},
     {label:'共享协作',icon:Users,run:()=>jump('shared')},
     {label:'工作室与模板',icon:FileText,run:()=>jump('identity')},
-    {label:'AI 商品识别',disabled:store.settings.demo,run:()=>jump('model')},
+    {label:'Studio AI 与商品识别',disabled:store.settings.demo,run:()=>jump('model')},
     {label:'连接与服务',icon:KeyRound,run:()=>jump('integrations')},
     {label:'关于 Studio OS',icon:Database,run:()=>{aboutOpen.value=true}},
     {label:'组件预览',icon:PanelsTopLeft,run:()=>router.push('/preview')},

@@ -31,6 +31,9 @@ import Checkbox from '../ui/Checkbox.vue'
 import Empty from '../ui/Empty.vue'
 import Pager from '../ui/Pager.vue'
 
+import {useAssistant} from './ai/assistant'
+import {ScanLine} from 'lucide-vue-next'
+const assistant=useAssistant()
 const store = useWorkspace()
 const route = useRoute()
 const router = useRouter()
@@ -128,7 +131,7 @@ function open(current?: Asset) {
   }
   error.value = ''
   confirmDelete.value = false
-  original = current ? structuredClone(current) : undefined
+  original = current ? { ...current, history: current.history.map(entry => ({ ...entry })) } : undefined
   qtyText.value = quantityText(current?.quantityMilli ?? 1000)
   minText.value = quantityText(current?.minStockMilli ?? 0)
   asset.value = current
@@ -293,7 +296,7 @@ useDirectory(()=>[
         <h1>资产管理</h1>
         <p>管理数字与实体资产档案、库存数量、存放位置及采购验收入库历史。</p>
       </div>
-      <button class="button primary" :disabled="demo" @click="open()"><Plus />录入资产</button>
+      <div class="row"><button class="button" :disabled="demo" @click="assistant.openImport('asset')"><ScanLine/>智能导入</button><button class="button primary" :disabled="demo" @click="open()"><Plus />录入资产</button></div>
     </header>
 
     <div class="asset-stats panel">

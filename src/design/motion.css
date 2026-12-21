@@ -142,3 +142,6 @@
     scroll-behavior: auto !important;
   }
 }
+.assistant-drawer{position:fixed;inset:8px 8px 8px auto;z-index:4;width:min(420px,92vw);border-radius:16px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow);overflow:auto}
+.assistant-enter-active,.assistant-leave-active{transition:transform var(--sheet) var(--ease),opacity var(--normal)}
+.assistant-enter-from,.assistant-leave-to{opacity:0;transform:translateX(14px)}

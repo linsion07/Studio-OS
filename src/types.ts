@@ -105,6 +105,7 @@ export const assetStatusLabels: Record<AssetStatus, string> = {
 }
 export const assetStatusOptions = Object.keys(assetStatusLabels) as AssetStatus[]
 export const noticeKindLabels: Record<string, string> = {
+  github:'研发动态',
   invite: '协作邀请',
   comment: '评论回复',
   approval: '申报与学校结果',

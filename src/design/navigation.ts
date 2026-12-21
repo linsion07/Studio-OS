@@ -9,6 +9,7 @@ import {
   type Component,
 } from 'vue'
 import {
+  Sparkles,
   LayoutDashboard,
   ClipboardList,
   Archive,
@@ -24,6 +25,7 @@ export const modules = [
   { name: 'assets', title: '资产管理', icon: Archive },
   { name: 'messages', title: '消息中心', icon: MessagesSquare },
   { name: 'github', title: 'GitHub 开发中心', icon: GitBranch },
+  { name:'ai',title:'Studio AI',icon:Sparkles },
 ]
 export const pages = [
   ...modules,

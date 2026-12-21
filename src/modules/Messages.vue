@@ -17,7 +17,7 @@ const page = ref(1)
 const size = 12
 const error = ref('')
 
-const kinds = ['invite', 'comment', 'approval', 'asset', 'system']
+const kinds = ['github','invite', 'comment', 'approval', 'asset', 'system']
 const remote = computed(() => Boolean(store.session))
 const filtered = computed(() => {
   const word = query.value.trim().toLowerCase()
@@ -75,6 +75,7 @@ async function refresh() {
 }
 async function open(item: Notice) {
   await markRead(item)
+  if(item.kind==='github'){await router.push('/github');return}
   if (!item.proposalId) return
   if (store.settings.demo) {
     store.message('演示话题仅用于界面预览')
@@ -177,8 +178,8 @@ useDirectory(()=>[
             <small>{{ timeText(item) }}<template v-if="item.proposalId"> · 关联话题 {{ item.proposalId }}</template></small>
           </div>
           <div class="notice-actions">
-            <button v-if="item.proposalId" class="button" @click="open(item)">
-              查看话题 <ChevronRight />
+            <button v-if="item.proposalId||item.kind==='github'" class="button" @click="open(item)">
+              {{item.kind==='github'?'查看监测':'查看话题'}} <ChevronRight />
             </button>
             <button v-if="!item.read" class="button" @click="markRead(item)"><BellRing />标为已读</button>
             <span v-else class="tag good">已读</span>

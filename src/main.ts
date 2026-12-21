@@ -9,6 +9,7 @@ import './design/motion.css'
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
+    {path:'/ai',name:'ai',component:()=>import('./modules/ai/StudioAI.vue')},
     { path: '/', name: 'overview', component: () => import('./modules/Overview.vue') },
     { path: '/materials', name: 'materials', component: () => import('./modules/proposals/ProposalCenter.vue') },
     {

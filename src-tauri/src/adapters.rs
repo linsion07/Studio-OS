@@ -19,7 +19,7 @@ impl Services {
     pub fn new() -> reqwest::Result<Self> {
         Ok(Self {
             client: Client::builder()
-                .user_agent("Studio-OS/0.5.0")
+                .user_agent(concat!("Studio-OS/", env!("CARGO_PKG_VERSION")))
                 .connect_timeout(Duration::from_secs(6))
                 .timeout(Duration::from_secs(18))
                 .redirect(reqwest::redirect::Policy::none())
@@ -130,6 +130,8 @@ pub struct Request {
     action: String,
     target: Option<String>,
     page: Option<u32>,
+    monitor: Option<bool>,
+    etag: Option<String>,
 }
 
 #[tauri::command]
@@ -247,7 +249,8 @@ async fn github(client: &Client, request: &Request, secret: &str) -> Result<Valu
             }
             segments.extend(["user", "repos"]);
         }
-        action @ ("commits" | "branches" | "issues" | "pulls" | "actions" | "releases") => {
+        action @ ("commits" | "branches" | "issues" | "pulls" | "actions" | "releases"
+        | "milestones") => {
             let repo = request.target.as_deref().ok_or("请选择仓库")?;
             let (owner, name) = repo_parts(repo).ok_or("仓库格式应为 owner/repo")?;
             segments.extend(["repos", owner, name, action]);
@@ -267,12 +270,57 @@ async fn github(client: &Client, request: &Request, secret: &str) -> Result<Valu
     if request.action == "repos" {
         url.query_pairs_mut().append_pair("sort", "updated");
     }
+    if request.monitor == Some(true) && matches!(request.action.as_str(), "issues" | "pulls") {
+        url.query_pairs_mut()
+            .append_pair("sort", "updated")
+            .append_pair("direction", "desc");
+    }
     let mut builder = client
         .get(url)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28");
     if !secret.is_empty() {
         builder = builder.bearer_auth(secret);
+    }
+    if request.monitor == Some(true) {
+        if let Some(tag) = request
+            .etag
+            .as_deref()
+            .filter(|s| !s.is_empty() && s.len() < 256)
+        {
+            builder = builder.header("If-None-Match", tag);
+        }
+        let res = builder.send().await.map_err(network_error)?;
+        let remaining = res
+            .headers()
+            .get("x-ratelimit-remaining")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u32>().ok());
+        if remaining == Some(0) || res.status().as_u16() == 429 {
+            let reset = res
+                .headers()
+                .get("x-ratelimit-reset")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("0");
+            return Err(format!("GitHub 限流 {reset}"));
+        }
+        if res.status().as_u16() == 304 {
+            return Ok(json!({"unchanged":true}));
+        }
+        let tag = res
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        let more = res
+            .headers()
+            .get("link")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|s| s.contains("rel=\"next\""));
+        let data: Value =
+            serde_json::from_slice(&bytes(res).await?).map_err(|_| "GitHub 返回内容无效")?;
+        return Ok(json!({"etag":tag,"items":data,"more":more}));
     }
     response_json(builder).await
 }

@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Sparkles } from 'lucide-vue-next'
+import { useMonitor } from './modules/github/monitor'
+import { useAssistant } from './modules/ai/assistant'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
   Bell,
@@ -20,8 +23,25 @@ import { changeAppearance, useCompactLayout } from './design/motion'
 import { useProposalRepository } from './modules/proposals/repository'
 
 const store = useWorkspace()
+const monitor = useMonitor(),
+  ai = useAssistant()
+const StudioAI = defineAsyncComponent(() => import('./modules/ai/StudioAI.vue'))
+const ImportGoods = defineAsyncComponent(() => import('./modules/proposals/ImportGoods.vue'))
+function assistant() {
+  if (route.name === 'ai') {
+    document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+    return
+  }
+  ai.drawer = !ai.drawer
+  overlay.value = false
+}
+
 const route = useRoute()
 const router = useRouter()
+watch(
+  () => route.fullPath,
+  () => (ai.drawer = false),
+)
 const groups = provideDirectory()
 const compact = useCompactLayout()
 const pinned = ref(localStorage.getItem('studio.nav.expanded') !== 'false')
@@ -151,6 +171,7 @@ async function openNotice(notice: (typeof store.notices)[number]) {
     store.message(String(error))
   }
   noticeOpen.value = false
+  if (notice.kind === 'github') await router.push('/github')
   if (notice.proposalId) {
     if (store.settings.demo) {
       await router.push({ name: 'materials' })
@@ -169,12 +190,24 @@ async function markAll() {
 function shortcuts(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], :popover-open'))
     return
-  if (event.key === 'Escape') overlay.value = false
+  if (event.key === 'Escape') {
+    overlay.value = false
+    ai.drawer = false
+  }
+  if (event.ctrlKey && !event.repeat && event.key.toLowerCase() === 'j') {
+    event.preventDefault()
+    assistant()
+  }
+  if (event.ctrlKey && event.shiftKey && !event.repeat && event.key.toLowerCase() === 'v') {
+    if (route.name === 'material') return
+    event.preventDefault()
+    ai.openImport(route.name === 'assets' ? 'asset' : 'draft', true)
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b' && !event.repeat) {
     event.preventDefault()
     toggle()
   }
-  if (event.altKey && !event.ctrlKey && /^[1-5]$/.test(event.key)) {
+  if (event.altKey && !event.ctrlKey && /^[1-6]$/.test(event.key)) {
     event.preventDefault()
     void router.push({ name: modules[Number(event.key) - 1].name })
   }
@@ -201,7 +234,12 @@ watch(
   },
 )
 onMounted(() => {
-  void store.load()
+  void store.load().then(() => {
+    if (!store.startupError) {
+      void ai.start()
+      void monitor.start()
+    }
+  })
   media.addEventListener('change', syncTheme)
   window.addEventListener('keydown', shortcuts)
   noticeTimer = window.setInterval(() => {
@@ -209,6 +247,8 @@ onMounted(() => {
   }, 60_000)
 })
 onBeforeUnmount(() => {
+  monitor.stop()
+  ai.stop()
   media.removeEventListener('change', syncTheme)
   window.removeEventListener('keydown', shortcuts)
   window.clearInterval(noticeTimer)
@@ -242,6 +282,15 @@ onBeforeUnmount(() => {
           <ChevronRight /><strong>{{ current.title }}</strong>
         </nav>
         <div class="toolbar-actions">
+          <button
+            v-if="route.name !== 'ai'"
+            class="text-button"
+            aria-label="Studio AI 助手"
+            title="Studio AI · Ctrl J"
+            @click="assistant"
+          >
+            <Sparkles />Studio AI
+          </button>
           <button v-if="!sidebar" class="search-trigger" aria-label="搜索工作区" @click="showSearch">
             <Search /><span>搜索工作区</span><kbd>Ctrl K</kbd>
           </button>
@@ -285,6 +334,19 @@ onBeforeUnmount(() => {
       </main>
       <div v-else class="main" role="status">正在打开工作区…</div>
     </div>
+    <Transition name="assistant">
+      <aside v-if="ai.drawer && route.name !== 'ai'" class="assistant-drawer" aria-label="Studio AI 助手">
+        <StudioAI compact />
+      </aside>
+    </Transition>
+    <ImportGoods
+      v-if="ai.importTarget"
+      :target="ai.importTarget"
+      :initial="ai.initial"
+      :pictures="ai.pictures"
+      :clipboard="ai.clipboard"
+      @close="ai.importTarget = undefined"
+    />
     <Dialog v-if="searchOpen" title="全局搜索" @close="searchOpen = false">
       <div class="dialog-body search-dialog">
         <label class="search-input">
