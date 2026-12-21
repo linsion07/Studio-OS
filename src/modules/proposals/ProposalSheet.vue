@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDirectory } from '../../design/navigation'
 import { ref, computed, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import {
@@ -500,6 +501,9 @@ function next() {
   }
   go(step.value + 1)
 }
+useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
+  label,active:step.value===i,disabled:busy.value||(!editing.value&&(i<2||(i===3&&!p.value?.submittedRevision))),run:()=>go(i)
+}))}]:[])
 </script>
 <template>
   <div class="page flow">

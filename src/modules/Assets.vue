@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDirectory } from '../design/navigation'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -26,6 +27,7 @@ import {
   type AssetStatus,
 } from '../types'
 import Dialog from '../ui/Dialog.vue'
+import Checkbox from '../ui/Checkbox.vue'
 import Empty from '../ui/Empty.vue'
 import Pager from '../ui/Pager.vue'
 
@@ -260,6 +262,28 @@ function openProposal(id: string) {
 }
 const historyTime = (at: number) =>
   new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(at)
+function filterAssets(type: 'all'|AssetKind, cat='', low=false){
+  kind.value=type
+  category.value=cat
+  lowOnly.value=low
+  status.value=''
+  query.value=''
+  page.value=1
+}
+useDirectory(()=>[
+  {label:'库存',rows:[
+    {label:'全部资产',icon:Archive,count:stats.value.total,active:kind.value==='all'&&!lowOnly.value&&!category.value,run:()=>filterAssets('all')},
+    {label:'库存预警',icon:AlertTriangle,count:stats.value.low,active:lowOnly.value,run:()=>filterAssets('all','',true)},
+  ]},
+  ...(['physical','digital'] as const).map(type=>{
+    const counts = new Map<string,number>()
+    for(const asset of store.assets) if(asset.kind===type) counts.set(asset.category,(counts.get(asset.category)||0)+1)
+    return {label:assetKindLabels[type],rows:[
+      {label:'全部'+assetKindLabels[type],count:stats.value[type],active:kind.value===type&&!category.value&&!lowOnly.value,run:()=>filterAssets(type)},
+      ...Array.from(counts,([name,count])=>({label:name,count,active:kind.value===type&&category.value===name&&!lowOnly.value,run:()=>filterAssets(type,name)}))
+    ]}
+  })
+])
 </script>
 
 <template>
@@ -269,25 +293,25 @@ const historyTime = (at: number) =>
         <h1>资产管理</h1>
         <p>管理数字与实体资产档案、库存数量、存放位置及采购验收入库历史。</p>
       </div>
-      <button class="button primary" @click="open()"><Plus />录入资产</button>
+      <button class="button primary" :disabled="demo" @click="open()"><Plus />录入资产</button>
     </header>
 
-    <div class="asset-stats">
-      <div class="panel asset-stat"><span>资产总数</span><b class="tabular">{{ stats.total }}</b><small>含数字与实体资产</small></div>
-      <div class="panel asset-stat"><span>实体资产</span><b class="tabular">{{ stats.physical }}</b><small>设备、工具、耗材等</small></div>
-      <div class="panel asset-stat"><span>数字资产</span><b class="tabular">{{ stats.digital }}</b><small>代码、组件、文档</small></div>
-      <button class="panel asset-stat" :class="{ warn: stats.low }" @click="lowOnly = !lowOnly">
+    <div class="asset-stats panel">
+      <div class="asset-stat"><span>资产总数</span><b class="tabular">{{ stats.total }}</b><small>含数字与实体资产</small></div>
+      <div class="asset-stat"><span>实体资产</span><b class="tabular">{{ stats.physical }}</b><small>设备、工具、耗材等</small></div>
+      <div class="asset-stat"><span>数字资产</span><b class="tabular">{{ stats.digital }}</b><small>代码、组件、文档</small></div>
+      <button class="asset-stat" :class="{ warn: stats.low }" @click="lowOnly = !lowOnly">
         <span>库存预警</span><b class="tabular">{{ stats.low }}</b>
         <small>{{ lowOnly ? '已筛选低于预警线资产' : '点击筛选低于预警线资产' }}</small>
       </button>
     </div>
 
-    <section class="panel">
+    <section class="asset-section">
       <div class="panel-head wrap">
         <div class="row wrap filters">
           <label class="search-input">
             <Search />
-            <input v-model="query" aria-label="搜索资产" placeholder="搜索名称、编号、标签、位置、采购来源或申报" />
+            <input v-model="query" aria-label="搜索资产" placeholder="搜索名称、编号或标签" />
           </label>
           <select v-model="kind" aria-label="资产类型">
             <option value="all">全部类型</option>
@@ -304,7 +328,7 @@ const historyTime = (at: number) =>
             <option value="">所有状态</option>
             <option v-for="item in assetStatusOptions" :key="item" :value="item">{{ assetStatusLabels[item] }}</option>
           </select>
-          <label class="row small check-label"><input v-model="lowOnly" type="checkbox" />仅看库存预警</label>
+          <div class="row small check-label"><Checkbox label="仅看库存预警" :checked="lowOnly" @change="lowOnly=$event"/><button class="filter-label" @click="lowOnly=!lowOnly">仅看库存预警</button></div>
         </div>
         <div class="seg" aria-label="资产视图">
           <button :aria-pressed="view === 'cards'" @click="view = 'cards'"><LayoutGrid :size="14" />卡片</button>
@@ -313,7 +337,7 @@ const historyTime = (at: number) =>
       </div>
 
       <Empty v-if="!shown.length" title="没有匹配的资产" detail="调整筛选条件，或点击「录入资产」创建档案。" />
-      <div v-else-if="view === 'cards'" class="panel-body cards">
+      <TransitionGroup tag="div" name="flow" v-else-if="view === 'cards'" class="panel-body cards">
         <button v-for="item in shown" :key="item.id" class="panel asset-card asset-card-new" @click="open(item)">
           <span class="row">
             <span class="mini-icon" :class="item.kind === 'physical' ? 'orange' : 'blue'">
@@ -335,7 +359,7 @@ const historyTime = (at: number) =>
           </span>
           <small class="ellip muted">{{ item.location || '未填写位置' }}{{ item.tags ? ' · ' + item.tags : '' }}</small>
         </button>
-      </div>
+      </TransitionGroup>
       <div v-else class="table-wrap">
         <table>
           <thead>

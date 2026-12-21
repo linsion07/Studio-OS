@@ -3,6 +3,8 @@ import { createPinia } from 'pinia'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './App.vue'
 import './theme.css'
+import './design/desktop.css'
+import './design/motion.css'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -18,6 +20,7 @@ const router = createRouter({
     { path: '/assets', name: 'assets', component: () => import('./modules/Assets.vue') },
     { path: '/messages', name: 'messages', component: () => import('./modules/Messages.vue') },
     { path: '/github', name: 'github', component: () => import('./modules/Services.vue') },
+    { path: '/preview', name: 'preview', component: () => import('./modules/Preview.vue') },
     { path: '/settings', name: 'settings', component: () => import('./modules/Settings.vue') },
     { path: '/proposals', redirect: { name: 'materials' } },
     {

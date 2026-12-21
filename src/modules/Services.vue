@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDirectory, jump } from '../design/navigation'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -283,6 +284,10 @@ const commitDays = computed(() => {
     return { label, count: counts.get(label) ?? 0 }
   })
 })
+useDirectory(()=>store.settings.demo?[{label:'仓库',rows:[{label:'示例仓库',run:()=>jump('demo-repos')}]}]:[
+  {label:'GitHub',rows:[{label:'连接配置',icon:Settings2,run:()=>jump('connections')},
+  ...(Object.keys(tabs) as GitTab[]).map(tab=>({label:tabs[tab],active:gitView.value===tab,disabled:!!operation.value||!selected.value||(tab!=='repos'&&!repo.value&&!repoInput.value.trim()),run:()=>openTab(tab)}))]}
+])
 </script>
 
 <template>
@@ -295,7 +300,7 @@ const commitDays = computed(() => {
       <button class="button primary" @click="configure()"><Plus />添加连接</button>
     </header>
 
-    <section v-if="store.settings.demo" class="panel">
+    <section id="demo-repos" v-if="store.settings.demo" class="panel">
       <div class="panel-head">
         <div>
           <h2>示例仓库</h2>
@@ -318,7 +323,7 @@ const commitDays = computed(() => {
     </section>
 
     <template v-else>
-      <section class="panel">
+      <section id="connections" class="panel">
         <div class="panel-head wrap">
           <h2>连接配置</h2>
           <div v-if="selected" class="row wrap">

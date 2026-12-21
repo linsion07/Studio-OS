@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDirectory } from '../../design/navigation'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, Cloud, FilePenLine, Laptop, Plus, RefreshCw, Search, Star } from 'lucide-vue-next'
@@ -211,6 +212,10 @@ async function createTopic() {
 }
 
 applyRoute()
+useDirectory(()=>[
+  {label:'话题目录',rows:tabs.map(t=>({label:t.label,active:filter.value===t.key,run:()=>chooseFilter(t.key)}))},
+  ...(!demo.value&&rows.value.length?[{label:'当前列表',rows:rows.value.slice(0,5).map(item=>({icon:FilePenLine,key:item.id,label:item.title,run:()=>openTopic(item)}))}]:[])
+])
 </script>
 
 <template>
@@ -228,7 +233,7 @@ applyRoute()
       </div>
     </header>
 
-    <section class="panel context-bar">
+    <section v-if="!demo" class="panel context-bar">
       <template v-if="remote && store.session">
         <span class="mini-icon"><Cloud /></span>
         <span class="detail-label grow">
@@ -251,18 +256,6 @@ applyRoute()
       </template>
     </section>
 
-    <section v-if="demo" class="panel">
-      <div class="demo-banner inline">
-        <span><i></i><b>演示数据</b> · 以下话题为界面预览，不可编辑或进入真实流程</span>
-        <button
-          class="text-button"
-          @click="store.changeSettings({ demo: false }).catch((e) => store.message(String(e)))"
-        >
-          返回本地工作区 <ChevronRight />
-        </button>
-      </div>
-    </section>
-
     <section class="panel">
       <div class="panel-head wrap">
         <nav class="proposal-nav" role="tablist" aria-label="采购话题筛选">
@@ -282,7 +275,7 @@ applyRoute()
           <label class="search-input">
             <Search /><input
               v-model="query"
-              placeholder="搜索标题、编号、成员、分类或标签"
+              placeholder="搜索标题、编号或成员"
               aria-label="搜索采购话题"
             />
           </label>

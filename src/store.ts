@@ -29,6 +29,7 @@ interface StoredRecord {
 export const defaults: Settings = {
   id: 'studio',
   studio: 'Studio OS',
+  appearance: 'airy',
   school: '',
   logo: '',
   pdfTemplate: 'official',

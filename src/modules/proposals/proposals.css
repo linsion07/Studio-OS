@@ -60,22 +60,7 @@
 .proposal-queue td:nth-child(5) {
   white-space: nowrap;
 }
-.proposals .tag:is(.submitted, .teacherApproved) {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.proposals .tag:is(.schoolApproved, .executing, .archived) {
-  background: var(--good-soft);
-  color: var(--good);
-}
-.proposals .tag.returned {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-.proposals .tag:is(.schoolRejected, .teacherRejected) {
-  background: var(--bad-soft);
-  color: var(--bad);
-}
+
 .proposal-heading {
   align-items: center;
 }

@@ -2,31 +2,39 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import {
-  Archive,
   Bell,
-  Boxes,
   ChevronRight,
-  ClipboardList,
   Command,
-  GitBranch,
-  LayoutDashboard,
-  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  Settings2,
   Sun,
 } from 'lucide-vue-next'
 import Dialog from './ui/Dialog.vue'
 import { useWorkspace } from './store'
 import { noticeKindLabels } from './types'
-import { sharedRoleLabels } from './shared'
+import WorkspaceNav from './ui/WorkspaceNav.vue'
+import { modules, pages, provideDirectory } from './design/navigation'
+import { changeAppearance, useCompactLayout } from './design/motion'
+import { useProposalRepository } from './modules/proposals/repository'
 
 const store = useWorkspace()
 const route = useRoute()
 const router = useRouter()
-const sidebar = ref(true)
+const groups = provideDirectory()
+const compact = useCompactLayout()
+const pinned = ref(localStorage.getItem('studio.nav.expanded') !== 'false')
+const overlay = ref(false)
+const sidebar = computed(() => (compact.value ? overlay.value : pinned.value))
+function toggle() {
+  if (compact.value) overlay.value = !overlay.value
+  else {
+    pinned.value = !pinned.value
+    localStorage.setItem('studio.nav.expanded', String(pinned.value))
+  }
+}
+watch([compact, () => route.fullPath], () => (overlay.value = false))
 const searchOpen = ref(false)
 const noticeOpen = ref(false)
 const query = ref('')
@@ -36,22 +44,34 @@ const theme = computed(() =>
   store.settings.theme === 'system' ? (dark.value ? 'dark' : 'light') : store.settings.theme,
 )
 
-const sections = [
-  {
-    title: '工作空间',
-    items: [
-      { name: 'overview', title: '综合工作台', icon: LayoutDashboard },
-      { name: 'materials', title: '物料申报', icon: ClipboardList },
-      { name: 'assets', title: '资产管理', icon: Archive },
-      { name: 'messages', title: '消息中心', icon: MessageSquare },
-    ],
+const repo = useProposalRepository()
+const hits = ref<{ title: string; id: string }[]>([])
+const searchStatus = ref('')
+watch(
+  [query, searchOpen, () => store.settings.demo, () => store.session?.token],
+  ([term, open, demo], _, cleanup) => {
+    hits.value = []
+    searchStatus.value = ''
+    if (!open || demo || !term.trim()) return
+    let cancelled = false
+    searchStatus.value = '正在搜索采购话题…'
+    const timer = setTimeout(async () => {
+      try {
+        const result = await repo.value.list(term.trim(), 'all', 1, 6)
+        if (!cancelled) {
+          hits.value = result.items
+          searchStatus.value = ''
+        }
+      } catch {
+        if (!cancelled) searchStatus.value = '采购话题暂时无法读取，仍可搜索模块和资产'
+      }
+    }, 180)
+    cleanup(() => {
+      cancelled = true
+      clearTimeout(timer)
+    })
   },
-  {
-    title: '开发与集成',
-    items: [{ name: 'github', title: 'GitHub 开发中心', icon: GitBranch }],
-  },
-]
-const pages = [...sections.flatMap((section) => section.items), { name: 'settings', title: '系统设置', icon: Settings2 }]
+)
 const current = computed(() => {
   if (route.name === 'material') return { title: '采购话题详情' }
   return pages.find((page) => page.name === route.name) ?? { title: '工作空间' }
@@ -67,19 +87,28 @@ const matches = computed(() => {
       name: 'assets',
       id: asset.id,
     })),
-    ...store.demoTopics.map((topic) => ({
+    ...(store.settings.demo ? store.demoTopics : []).map((topic) => ({
       title: topic.title,
       type: '采购话题 · 示例',
       name: 'materials',
       id: topic.id,
       query: { filter: 'all' },
     })),
-    ...(store.settings.demo ? [] : []),
+    ...hits.value.map((item) => ({ title: item.title, id: item.id, name: 'materials', type: '采购话题' })),
   ]
-  return items.filter((item) => item.title.toLowerCase().includes(word)).slice(0, 12)
+  return items
+    .filter((item) => item.type === '采购话题' || item.title.toLowerCase().includes(word))
+    .sort((a, b) => Number(b.type === '采购话题') - Number(a.type === '采购话题'))
+    .slice(0, 16)
 })
 
-watch(theme, (value) => (document.documentElement.dataset.theme = value), { immediate: true })
+watch(
+  [theme, () => store.settings.appearance],
+  ([theme, appearance], old) => {
+    changeAppearance({ theme, appearance }, !!old.length && store.ready)
+  },
+  { immediate: true },
+)
 watch(
   () => store.settings.motion,
   (value) => (document.documentElement.dataset.motion = String(value)),
@@ -89,6 +118,7 @@ function syncTheme() {
   dark.value = media.matches
 }
 function showSearch() {
+  overlay.value = false
   query.value = ''
   searchOpen.value = true
 }
@@ -101,13 +131,17 @@ async function changeSettings(patch: Parameters<typeof store.changeSettings>[0])
 }
 async function choose(item: (typeof matches.value)[number]) {
   searchOpen.value = false
+  if (item.name === 'materials' && item.id && !store.settings.demo) {
+    await router.push({ name: 'material', params: { id: item.id } })
+    return
+  }
   if (item.name === 'materials' && !item.id) {
     await router.push({ name: 'materials' })
     return
   }
   await router.push({
     name: item.name,
-    query: item.id ? item.query ?? { open: item.id } : undefined,
+    query: item.id ? (item.query ?? { open: item.id }) : undefined,
   })
 }
 async function openNotice(notice: (typeof store.notices)[number]) {
@@ -133,6 +167,17 @@ async function markAll() {
   }
 }
 function shortcuts(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], :popover-open'))
+    return
+  if (event.key === 'Escape') overlay.value = false
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b' && !event.repeat) {
+    event.preventDefault()
+    toggle()
+  }
+  if (event.altKey && !event.ctrlKey && /^[1-5]$/.test(event.key)) {
+    event.preventDefault()
+    void router.push({ name: modules[Number(event.key) - 1].name })
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     if (!document.querySelector('dialog[open]')) showSearch()
@@ -148,11 +193,6 @@ const noticeTime = (at: number) =>
         hour12: false,
       }).format(at)
     : ''
-const roleText = computed(() => {
-  const user = store.session?.user
-  if (!user) return '本地工作区'
-  return `${user.displayName} · ${sharedRoleLabels[user.role] ?? user.role}`
-})
 let noticeTimer = 0
 watch(
   () => store.session?.token,
@@ -176,54 +216,24 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="shell" :class="{ collapsed: !sidebar }">
-    <aside class="sidebar" aria-label="主导航">
-      <RouterLink class="brand" :to="{ name: 'overview' }" aria-label="Studio OS 首页">
-        <span class="brand-mark"><Boxes :size="21" :stroke-width="1.8" /></span>
-        <span class="brand-name"><b>{{ store.settings.studio }}</b><small>工作室协作空间</small></span>
-      </RouterLink>
-      <div class="side-content">
-        <RouterLink class="button primary side-create" :to="{ name: 'materials', query: { create: '1' } }" title="新建采购话题">
-          <ClipboardList /><span>新建采购话题</span>
-        </RouterLink>
-        <nav v-for="section in sections" :key="section.title" class="nav-section" :aria-label="section.title">
-          <div class="nav-label">{{ section.title }}</div>
-          <RouterLink
-            v-for="item in section.items"
-            :key="item.name"
-            :to="{ name: item.name }"
-            class="nav-link"
-            :class="{ 'router-link-exact-active': item.name === 'materials' && route.name === 'material' }"
-            :title="item.title"
-            :aria-label="item.title"
-          >
-            <component :is="item.icon" /><span>{{ item.title }}</span>
-            <span v-if="item.name === 'messages' && store.unreadCount" class="nav-count">{{ store.unreadCount }}</span>
-          </RouterLink>
-        </nav>
-      </div>
-      <div class="side-bottom">
-        <RouterLink :to="{ name: 'settings' }" class="nav-link" title="系统设置" aria-label="系统设置">
-          <Settings2 /><span>系统设置</span>
-        </RouterLink>
-        <RouterLink :to="{ name: 'settings' }" class="workspace-identity" title="共享服务与账号设置">
-          <span class="avatar">{{ (store.session?.user.displayName || 'S').slice(0, 1) }}</span>
-          <span>
-            <b class="ellip">{{ roleText }}</b>
-            <small>
-              {{ store.settings.demo ? '演示模式 · v0.5.1' : store.session ? '共享协作 · v0.5.1' : '本机 SQLite · v0.5.1' }}
-            </small>
-          </span>
-        </RouterLink>
-      </div>
-    </aside>
-    <div class="workspace">
+  <div class="shell">
+    <WorkspaceNav
+      :expanded="sidebar"
+      :groups="groups"
+      :compact="compact"
+      @toggle="toggle"
+      @search="showSearch"
+      @dismiss="overlay = false"
+    />
+    <div class="workspace" :inert="compact && sidebar">
       <header class="toolbar">
         <button
           class="icon-button"
-          :title="sidebar ? '折叠侧栏' : '展开侧栏'"
+          :title="(sidebar ? '折叠侧栏' : '展开侧栏') + ' · Ctrl B'"
           :aria-label="sidebar ? '折叠侧栏' : '展开侧栏'"
-          @click="sidebar = !sidebar"
+          :aria-expanded="sidebar"
+          aria-controls="directory"
+          @click="toggle"
         >
           <PanelLeftClose v-if="sidebar" /><PanelLeftOpen v-else />
         </button>
@@ -232,8 +242,8 @@ onBeforeUnmount(() => {
           <ChevronRight /><strong>{{ current.title }}</strong>
         </nav>
         <div class="toolbar-actions">
-          <button class="search-trigger" @click="showSearch">
-            <Search /><span>搜索模块、资产或话题</span><kbd>Ctrl K</kbd>
+          <button v-if="!sidebar" class="search-trigger" aria-label="搜索工作区" @click="showSearch">
+            <Search /><span>搜索工作区</span><kbd>Ctrl K</kbd>
           </button>
           <button
             class="icon-button"
@@ -250,13 +260,17 @@ onBeforeUnmount(() => {
             @click="noticeOpen = true"
           >
             <Bell />
-            <span v-if="store.unreadCount" class="notice-count">{{ store.unreadCount > 99 ? '99+' : store.unreadCount }}</span>
+            <span v-if="store.unreadCount" class="notice-count">{{
+              store.unreadCount > 99 ? '99+' : store.unreadCount
+            }}</span>
           </button>
         </div>
       </header>
       <div v-if="store.settings.demo" class="demo-banner">
         <span><i></i><b>演示模式</b> · 示例资产与示例话题，仅供界面预览</span>
-        <button class="text-button" @click="changeSettings({ demo: false })">返回本地工作区 <ChevronRight /></button>
+        <button class="text-button" @click="changeSettings({ demo: false })">
+          返回本地工作区 <ChevronRight />
+        </button>
       </div>
       <main v-if="store.ready" id="main" class="main" tabindex="-1">
         <div v-if="store.startupError" role="alert" class="panel callout">
@@ -264,7 +278,7 @@ onBeforeUnmount(() => {
           <button class="button" @click="store.load">重试</button>
         </div>
         <RouterView v-else v-slot="{ Component }">
-          <Transition name="page" mode="out-in">
+          <Transition name="screen">
             <component :is="Component" :key="route.fullPath" />
           </Transition>
         </RouterView>
@@ -279,14 +293,22 @@ onBeforeUnmount(() => {
             v-model="query"
             autofocus
             aria-label="搜索工作区"
-            placeholder="输入模块、资产名称或示例话题"
+            placeholder="输入模块、资产名称或采购话题"
             @keydown.enter="matches[0] && choose(matches[0])"
           />
         </label>
-        <button v-for="item in matches" :key="item.name + item.id" class="search-result" @click="choose(item)">
-          <Command /><span>{{ item.title }}</span><small>{{ item.type }}</small><ChevronRight />
+        <button
+          v-for="item in matches"
+          :key="item.name + item.id"
+          class="search-result"
+          @click="choose(item)"
+        >
+          <Command /><span>{{ item.title }}</span
+          ><small>{{ item.type }}</small
+          ><ChevronRight />
         </button>
-        <p v-if="!matches.length" class="muted">没有找到匹配的记录。</p>
+        <p v-if="searchStatus" role="status" class="muted">{{ searchStatus }}</p>
+        <p v-else-if="!matches.length" class="muted">没有找到匹配的记录。</p>
       </div>
     </Dialog>
     <Dialog v-if="noticeOpen" title="消息通知" @close="noticeOpen = false">
@@ -311,7 +333,9 @@ onBeforeUnmount(() => {
           :class="{ unread: !notice.read }"
           @click="openNotice(notice)"
         >
-          <span class="tag" :class="{ accent: !notice.read }">{{ noticeKindLabels[notice.kind] ?? notice.kind }}</span>
+          <span class="tag" :class="{ accent: !notice.read }">{{
+            noticeKindLabels[notice.kind] ?? notice.kind
+          }}</span>
           <span class="detail-label grow">
             <b class="ellip">{{ notice.name }}</b>
             <small class="ellip">{{ notice.body || notice.date }}</small>

@@ -1,22 +1,42 @@
-# 设计系统
+# Studio OS 桌面设计系统
 
-## 依据
+工作室成员在同一扇窗口内完成选材、比价、申报与资产查找。固定图标栏表示所在模块，带连接线的目录表示当前能做的事。切换目录时，编辑状态、权限和校验归原页面管理。
 
-识别和审查 [Apple Design Skill](https://github.com/dickwu/apple-design-skill/tree/244c4464ceac61de5aedbf5e406fe4734bade999)，采用其中的 Tauri 跨平台映射。结合 Apple HIG 的 [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars)、[Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility)、[Motion](https://developer.apple.com/design/human-interface-guidelines/motion) 和 [Charting data](https://developer.apple.com/design/human-interface-guidelines/charting-data)。第二张参考图主要影响紧凑工具栏、并列面板、浅色细分割、侧栏与图表密度。Studio OS 使用自有紫色品牌和 Windows 系统字体。
+## 外观与阅读
 
-## 交互与视觉
+在「系统设置 → 外观与动效」选择经典或轻透，再选浅色、深色或跟随系统。样式和主题写入既有 SQLite 设置记录。旧记录缺少样式时使用轻透。经典使用实色分栏，轻透在侧栏角落加入低饱和环境色，并将工作区内收 6px。只在浮动目录和菜单使用模糊。减少透明度、高对比度时退回实色。正文、数字、表格始终使用实底。
 
-- 低饱和语义色由 `src/theme.css` 统一维护。工作区、侧栏、面板、强调色、成功、提醒、错误、文字和边框各自分层。
-- 紧凑桌面间距以 4px 递进，主要按钮高度 32px，面板圆角 11px。表格或列表分割次要信息，面板仅在需要形成独立数据区域时使用。
-- 字体使用 Segoe UI 和 Microsoft YaHei UI 回退。数字使用表格数字。图标使用一致的 Lucide 线性样式。
-- 左侧导航保留当前位置，顶部提供图标操作和全局搜索。紧凑窗口折叠导航标签。布局用 CSS 相对单位和媒体查询适应桌面缩放。
-- 键盘焦点可见，图标按钮提供可访问名称。模态使用原生 `dialog`，对话框退出时恢复焦点。状态使用文本和颜色共同表达。
-- 任务趋势使用柱线组合，附图例、时间范围、悬停明细及可访问数据说明。服务状态和本地项目进度独立呈现。
+[Apple Design Skill](https://github.com/dickwu/apple-design-skill) 的 cross-platform › Conventions to check 与 liquid-glass › The two layers 用于映射 Tauri 的键盘、窗口与材质行为。安装包只含整理版玻璃指南，以下数值是项目选择。参考图与视频仅用于评审，项目不分发原素材。
 
-## Motion Tokens
+颜色在 [tokens.css](src/design/tokens.css) 定义。下表按 sRGB 相对亮度计算文字在浅色 #FFFFFF 和深色 #212126 正文面上的对比度。
 
-`--fast` 120ms 用于悬停与按压，`--normal` 190ms 用于状态及页面切换，`--sheet` 240ms 用于对话框和进度变化。图表进入和更新为 300ms / 250ms，数值变化为 250ms。系统减少动态效果与应用动画开关都会生效。
+|语义|浅色|对比度|深色|对比度|
+|---|---|---:|---|---:|
+|正文|#212336|15.46|#F0F0FA|14.16|
+|辅助信息|#565E73|6.47|#B0B5C8|7.85|
+|强调文字|#5F42AC|7.34|#C0B6FF|8.68|
+|成功|#206C53|6.30|#9BDFC4|10.49|
+|错误|#A33847|6.53|#FFACB9|9.05|
 
-## 平台选择
+主按钮文字与底色为 6.50 和 8.37，目录选中项为 5.69 和 5.93。状态需带文字或图标。紫色勾选用于批量操作，绿色已选购才计入正式预算，价格未知保留提示。
 
-保留 Windows 的原生窗口控件。按 Studio OS 的产品要求默认浅色，支持深色与跟随系统。浅、深外观共享组件结构。
+- 字体使用 Segoe UI Variable、Segoe UI、Microsoft YaHei UI。默认正文 14px，行高 1.5，标题约 23px，辅助文字约 12px，数字采用等宽数字特性。
+- 以 4px 为间距单位。常用控件高 32–34px，圆角 8px。大面板圆角 14px。用分隔线组织工作台，资产卡片只代表独立档案。金额靠右，数量徽标对齐行尾。
+- 使用 Lucide SVG，常用图标 16–20px，线宽约 1.75。图标按钮提供可读名称和键盘焦点。表单保留原生输入、选择、开关语义。
+
+## 复用入口
+
+[组件预览](src/modules/Preview.vue) 位于「系统设置 → 组件预览」。可以切换成功或失败、禁用按钮、打开弹窗，右键列表添加、置顶、删除或恢复本页示例。示例只驻留内存。
+
+|场景|入口|约定|
+|---|---|---|
+|动作反馈|src/ui/ActionButton.vue|action 返回 Promise，失败时拒绝，调用方提供具体错误信息|
+|勾选|src/ui/Checkbox.vue|传 label、checked、mixed，监听 change|
+|菜单|src/ui/CommandMenu.vue|传 Command 数组，右键或更多按钮调用 show，保留键盘入口|
+|弹窗与数据|src/ui/Dialog.vue、NumberTicker.vue、Pager.vue、Empty.vue|复用原生模态、数值过渡、分页及空状态|
+|目录|[侧栏规范](SIDEBAR_DESIGN.md)|页面通过 useDirectory 注册当前操作|
+|动效|[动效规范](MOTION_DESIGN.md)|统一时长、退出和减少动态效果|
+
+## 素材对照
+
+195、196、197 对应侧栏柔色、双样式与深色正文面。198 为收起目录后主区扩展，199 为横向比较和右侧详情，201 为分段外观开关，202 为独立对象的低对比度分隔。侧栏 204–214 与两段视频的具体取舍分别记在侧栏和动效规范。

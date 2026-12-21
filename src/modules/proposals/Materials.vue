@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Check, Trash2, ChevronDown, ImagePlus, X } from 'lucide-vue-next'
 import { type Material, awaitingPrice, money, subtotal } from './api'
 import { picture, scaled } from './plan'
-import MaterialCheckbox from './MaterialCheckbox.vue'
+import MaterialCheckbox from '../../ui/Checkbox.vue'
 const props = defineProps<{ items: Material[]; expanded?: boolean }>()
 const emit = defineEmits<{ remove: [ids: string[]]; 'update:items': [items: Material[]] }>()
 
@@ -128,7 +128,7 @@ function status(material: Material) {
       <span class="goods-status-heading">采购状态</span>
       <span class="goods-actions-heading">操作</span>
     </div>
-    <div
+    <TransitionGroup name="flow"><div
       v-for="(m, i) in items"
       :key="m.id"
       class="goodsitem"
@@ -278,6 +278,6 @@ function status(material: Material) {
           </div>
         </div>
       </Transition>
-    </div>
+    </div></TransitionGroup>
   </div>
 </template>

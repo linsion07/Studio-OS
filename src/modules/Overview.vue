@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { useDirectory, jump } from '../design/navigation'
 import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import ActionButton from '../ui/ActionButton.vue'
+import { version } from '../../package.json'
+import { RouterLink, useRouter } from 'vue-router'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import {
   AlertTriangle,
@@ -14,7 +17,7 @@ import {
   RefreshCw,
 } from 'lucide-vue-next'
 import { useWorkspace } from '../store'
-import { assetKindLabels, noticeKindLabels, quantityText } from '../types'
+import { noticeKindLabels, quantityText } from '../types'
 import { sampleTopics } from '../demo'
 import { useProposalRepository } from './proposals/repository'
 import { money, moment, statusLabels, type Summary } from './proposals/api'
@@ -30,6 +33,7 @@ interface GitRepo {
   html_url?: string
 }
 
+const router = useRouter()
 const store = useWorkspace()
 const repo = useProposalRepository()
 const topics = ref<Summary[]>([])
@@ -49,14 +53,21 @@ const lowStock = computed(() =>
 const physicalCount = computed(() => store.assets.filter((asset) => asset.kind === 'physical').length)
 const digitalCount = computed(() => store.assets.filter((asset) => asset.kind === 'digital').length)
 const activeTopics = computed(() =>
-  topics.value.filter((topic) => ['draft','returned'].includes(topic.status)),
+  topics.value.filter((topic) => ['draft', 'returned'].includes(topic.status)),
 )
-const awaitingReview = computed(() =>
-  topics.value.filter((topic) => ['submitted'].includes(topic.status)).length,
+const awaitingReview = computed(
+  () => topics.value.filter((topic) => ['submitted'].includes(topic.status)).length,
 )
 
 const pendingItems = computed(() => {
-  const rows: { id: string; title: string; detail: string; to: string; query?: Record<string, string>; kind: string }[] = []
+  const rows: {
+    id: string
+    title: string
+    detail: string
+    to: string
+    query?: Record<string, string>
+    kind: string
+  }[] = []
   const stateHint: Partial<Record<Summary['status'], string>> = {
     draft: '继续完善方案与材料',
     returned: '按退回意见修改后重新提交',
@@ -106,9 +117,24 @@ const categoryStats = computed(() => {
 const maxCategory = computed(() => Math.max(1, ...categoryStats.value.map((item) => item.count)))
 
 const demoRepos: GitRepo[] = [
-  { name: 'studio-os', description: 'Studio OS 桌面应用与共享服务', updated_at: new Date().toISOString(), private: false },
-  { name: 'atlas-ui', description: '工作室跨项目设计组件', updated_at: new Date(Date.now() - 86400000).toISOString(), private: true },
-  { name: 'studio-docs', description: '工作室文档与流程索引', updated_at: new Date(Date.now() - 2 * 86400000).toISOString(), private: false },
+  {
+    name: 'studio-os',
+    description: 'Studio OS 桌面应用与共享服务',
+    updated_at: new Date().toISOString(),
+    private: false,
+  },
+  {
+    name: 'atlas-ui',
+    description: '工作室跨项目设计组件',
+    updated_at: new Date(Date.now() - 86400000).toISOString(),
+    private: true,
+  },
+  {
+    name: 'studio-docs',
+    description: '工作室文档与流程索引',
+    updated_at: new Date(Date.now() - 2 * 86400000).toISOString(),
+    private: false,
+  },
 ]
 
 async function loadTopics() {
@@ -177,14 +203,46 @@ async function loadGithub() {
   }
 }
 
-function refresh() {
-  void loadTopics()
-  void loadGithub()
+async function refresh() {
+  await Promise.all([loadTopics(), loadGithub()])
+}
+async function userRefresh() {
+  await refresh()
+  if (topicsError.value || githubError.value) throw Error('部分数据未更新')
 }
 
 onMounted(refresh)
 watch(() => [demo.value, store.session?.token], refresh)
-watch(() => store.githubConnection?.id, () => void loadGithub())
+watch(
+  () => store.githubConnection?.id,
+  () => void loadGithub(),
+)
+useDirectory(() => [
+  {
+    label: '工作台目录',
+    rows: [
+      { label: '物料申报进度', icon: ClipboardList, count: topics.value.length, run: () => jump('recent') },
+      { label: '待处理事项', icon: BellRing, count: pendingItems.value.length, run: () => jump('pending') },
+      { label: '资产分类分布', icon: Archive, run: () => jump('distribution') },
+      { label: 'GitHub 动态', icon: GitBranch, run: () => jump('repos') },
+    ],
+  },
+  ...(lowStock.value.length
+    ? [
+        {
+          label: '低库存',
+          rows: lowStock.value
+            .slice(0, 4)
+            .map((asset) => ({
+              key: asset.id,
+              label: asset.name,
+              icon: AlertTriangle,
+              run: () => router.push({ name: 'assets', query: { open: asset.id } }),
+            })),
+        },
+      ]
+    : []),
+])
 </script>
 
 <template>
@@ -192,17 +250,18 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
     <header class="page-header">
       <div>
         <h1>综合工作台</h1>
-        <p>
-          {{ store.settings.studio }} · 资产统计、采购申报进度、GitHub 动态与待处理事项。
-        </p>
       </div>
       <div class="row wrap">
-        <span class="tag"><CalendarDays :size="13" />{{ date }}</span>
+        <span class="row muted small"><CalendarDays :size="13" />{{ date }}</span>
         <span v-if="store.session" class="tag accent">共享协作 · {{ store.session.user.displayName }}</span>
-        <span v-else-if="!demo" class="tag">本机工作区</span>
-        <button class="button" :disabled="topicsLoading || githubLoading" @click="refresh">
-          <RefreshCw />刷新
-        </button>
+
+        <ActionButton
+          :action="userRefresh"
+          label="刷新"
+          success="已刷新"
+          :disabled="topicsLoading || githubLoading"
+          ><RefreshCw
+        /></ActionButton>
       </div>
     </header>
 
@@ -231,19 +290,19 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
         <div class="metric-number"><NumberTicker :value="activeTopics.length" /></div>
         <footer>{{ awaitingReview }} 个已定稿</footer>
       </RouterLink>
-      <RouterLink :to="{ name: 'materials', query: { filter: 'all' } }" class="metric-card">
+      <button class="metric-card" @click="jump('pending')">
         <header>
           <span>待处理事项</span>
           <span class="metric-icon green"><CheckCircle2 /></span>
         </header>
         <div class="metric-number"><NumberTicker :value="pendingItems.length" /></div>
         <footer>{{ store.unreadCount }} 条未读通知</footer>
-      </RouterLink>
+      </button>
     </section>
 
     <div class="dashboard-grid">
       <div class="dashboard-column">
-        <section class="panel">
+        <section class="panel" id="recent">
           <div class="panel-head">
             <div>
               <h2>物料申报进度</h2>
@@ -253,10 +312,17 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
           </div>
           <div v-if="topicsLoading && !topics.length" class="panel-body muted">正在读取采购话题…</div>
           <p v-else-if="topicsError" class="error" style="margin: 12px 15px">{{ topicsError }}</p>
-          <Empty v-else-if="!topics.length" title="还没有采购话题" detail="从「物料申报」创建首个采购话题，邀请同学协同选材并生成申请 PDF。">
-            <RouterLink :to="{ name: 'materials', query: { create: '1' } }" class="button primary">新建采购话题</RouterLink>
+          <Empty
+            v-else-if="!topics.length"
+            :icon="ClipboardList"
+            title="还没有采购话题"
+            detail="选定材料后即可生成采购申请 PDF。"
+          >
+            <RouterLink :to="{ name: 'materials', query: { create: '1' } }" class="button primary"
+              >新建采购话题</RouterLink
+            >
           </Empty>
-          <div v-else class="recent-topics">
+          <TransitionGroup name="flow" tag="div" v-else class="recent-topics">
             <RouterLink
               v-for="topic in topics.slice(0, 5)"
               :key="topic.id"
@@ -267,30 +333,39 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
               <span class="detail-label grow">
                 <b class="ellip">{{ topic.title || '未命名采购话题' }}</b>
                 <small class="ellip">
-                  {{ topic.applicationNo || topic.id }} · {{ topic.author || '未填写' }}{{ topic.partner ? ' / '+topic.partner : '' }}
-                  · ¥{{ money(topic.budgetCents) }}
+                  {{ topic.applicationNo || topic.id }} · {{ topic.author || '未填写'
+                  }}{{ topic.partner ? ' / ' + topic.partner : '' }} · ¥{{ money(topic.budgetCents) }}
                 </small>
               </span>
               <span class="tag" :class="topic.status">{{ statusLabels[topic.status] }}</span>
               <small class="topic-time">{{ moment(topic.updatedAt) }}</small>
             </RouterLink>
-          </div>
+          </TransitionGroup>
         </section>
 
-        <section class="panel">
+        <section class="panel" id="repos">
           <div class="panel-head">
             <div>
               <h2>GitHub 动态</h2>
-              <small>{{ demo ? '示例仓库活动' : store.githubConnection ? '来自最近更新的授权仓库' : '连接 GitHub 后读取仓库动态' }}</small>
+              <small>{{
+                demo
+                  ? '示例仓库活动'
+                  : store.githubConnection
+                    ? '来自最近更新的授权仓库'
+                    : '连接 GitHub 后读取仓库动态'
+              }}</small>
             </div>
-            <RouterLink :to="{ name: 'github' }" class="text-button">GitHub 开发中心 <ArrowRight /></RouterLink>
+            <RouterLink :to="{ name: 'github' }" class="text-button"
+              >GitHub 开发中心 <ArrowRight
+            /></RouterLink>
           </div>
           <div v-if="githubLoading" class="panel-body muted">正在读取 GitHub 动态…</div>
           <p v-else-if="githubError" class="error" style="margin: 12px 15px">{{ githubError }}</p>
           <Empty
             v-else-if="!repos.length"
+            :icon="GitBranch"
             title="尚未读取 GitHub 动态"
-            :detail="demo ? '示例仓库将在此显示。' : '在 GitHub 开发中心配置 Token 连接后，工作台会显示最近更新的仓库。'"
+            :detail="demo ? '示例仓库将在此显示。' : '添加连接后即可查看近期更新的仓库。'"
           >
             <RouterLink :to="{ name: 'github' }" class="button">前往配置</RouterLink>
           </Empty>
@@ -303,7 +378,7 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
               rel="noreferrer"
               class="topic-row"
             >
-              <span class="mini-icon green"><GitBranch /></span>
+              <span class="mini-icon repo-symbol"><GitBranch /></span>
               <span class="detail-label grow">
                 <b class="ellip">{{ item.full_name || item.name }}</b>
                 <small class="ellip">{{ item.description || '暂无仓库描述' }}</small>
@@ -316,14 +391,19 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
       </div>
 
       <div class="dashboard-column">
-        <section class="panel">
+        <section class="panel" id="pending">
           <div class="panel-head">
             <div>
               <h2>待处理事项</h2>
               <small>来自采购流程、库存预警与未读通知</small>
             </div>
           </div>
-          <Empty v-if="!pendingItems.length" title="暂无待处理事项" detail="所有事项均已处理完毕。" />
+          <Empty
+            v-if="!pendingItems.length"
+            :icon="CheckCircle2"
+            title="暂无待处理事项"
+            detail="采购草稿、库存预警及未读通知会显示在这里。"
+          />
           <div v-else class="pending-list">
             <RouterLink
               v-for="item in pendingItems"
@@ -331,7 +411,10 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
               :to="{ name: item.to, query: item.query }"
               class="task-row"
             >
-              <BellRing :size="15" class="muted" />
+              <AlertTriangle v-if="item.kind === '库存'" :size="16" class="stock-symbol" /><ClipboardList
+                v-else-if="item.kind === '采购'"
+                :size="16"
+              /><BellRing v-else :size="16" />
               <span class="detail-label grow">
                 <b class="ellip">{{ item.title }}</b>
                 <small class="ellip">{{ item.detail }}</small>
@@ -341,19 +424,28 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
           </div>
         </section>
 
-        <section class="panel">
+        <section class="panel" id="distribution">
           <div class="panel-head">
             <div>
               <h2>资产分类分布</h2>
-              <small>{{ assetKindLabels.physical }}与{{ assetKindLabels.digital }}资产构成</small>
+              <small>按档案数排列 · 前六类</small>
             </div>
             <RouterLink :to="{ name: 'assets' }" class="text-button">资产管理 <ArrowRight /></RouterLink>
           </div>
-          <Empty v-if="!categoryStats.length" title="暂无资产档案" detail="添加首个资产档案。" />
+          <Empty
+            v-if="!categoryStats.length"
+            :icon="Archive"
+            title="暂无资产档案"
+            detail="按类别查看工作室的设备和数字资产。"
+          >
+            <RouterLink class="text-button" to="/assets">管理资产 <ArrowRight /></RouterLink>
+          </Empty>
           <div v-else class="category-bars panel-body">
             <div v-for="item in categoryStats" :key="item.name" class="category-bar">
               <span class="ellip">{{ item.name }}</span>
-              <div class="progress"><span :style="{ width: (item.count / maxCategory) * 100 + '%' }"></span></div>
+              <div class="progress">
+                <span :style="{ width: (item.count / maxCategory) * 100 + '%' }"></span>
+              </div>
               <b class="tabular">{{ item.count }}</b>
             </div>
           </div>
@@ -361,8 +453,14 @@ watch(() => store.githubConnection?.id, () => void loadGithub())
       </div>
     </div>
     <footer class="row dashboard-foot">
-      <span>Studio OS · v0.5.0</span>
-      <span>{{ demo ? '演示数据' : store.session ? '共享 FastAPI 服务 · ' + store.session.baseUrl : '本地 SQLite 工作区' }}</span>
+      <span>Studio OS · v{{ version }}</span>
+      <span>{{
+        demo
+          ? '演示数据'
+          : store.session
+            ? '共享 FastAPI 服务 · ' + store.session.baseUrl
+            : '本地 SQLite 工作区'
+      }}</span>
     </footer>
   </div>
 </template>

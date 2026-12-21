@@ -1,0 +1,144 @@
+.rail-cursor,
+.dir-cursor,
+.tree-label svg {
+  transition: transform var(--normal) var(--ease);
+}
+.branch {
+  transition:
+    grid-template-rows var(--layout) var(--ease),
+    opacity var(--normal);
+}
+:where(
+  .rail-link,
+  .dir-row,
+  .tree-label,
+  .user-label,
+  .command-menu button,
+  .search-trigger,
+  .metric-card,
+  .asset-stat
+) {
+  transition:
+    background-color var(--fast),
+    color var(--fast),
+    transform var(--normal) var(--ease);
+}
+:is(.button, .text-button, .icon-button, .seg button) {
+  transition:
+    background-color var(--normal),
+    transform var(--normal) var(--ease),
+    color var(--fast);
+}
+:is(
+    .button,
+    .icon-button,
+    .text-button,
+    .rail-link,
+    .dir-row,
+    .seg button,
+    .tree-label,
+    .search-trigger
+  ):active:not(:disabled) {
+  transition-duration: var(--fast);
+  transform: scale(0.97);
+}
+.screen-enter-active,
+.module-tree,
+.command-menu:popover-open,
+.action-state > span:last-child {
+  animation: surface-in var(--sheet) var(--ease);
+}
+.screen-leave-active {
+  display: none;
+}
+@keyframes surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.flow-move,
+.flow-enter-active,
+.flow-leave-active {
+  transition:
+    transform var(--sheet) var(--ease),
+    opacity var(--normal);
+}
+.flow-leave-active {
+  position: absolute !important;
+  pointer-events: none;
+  inset-inline: 0;
+}
+.flow-enter-from,
+.flow-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.recent-topics,
+.notice-list,
+.goods,
+.cards,
+.preview-list {
+  position: relative;
+}
+.cards .flow-leave-active {
+  inset-inline: auto;
+}
+.action-state.button {
+  display: inline-grid;
+  justify-content: center;
+}
+.action-state > span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  grid-area: 1/1;
+}
+.action-width {
+  visibility: hidden;
+}
+.action-state[data-state='done'] {
+  color: var(--good);
+  background: var(--good-soft);
+  border-color: transparent;
+}
+.action-state[data-state='failed'] {
+  color: var(--bad);
+  background: var(--bad-soft);
+  border-color: transparent;
+}
+.action-state[aria-disabled='true'] {
+  cursor: default;
+  pointer-events: none;
+  opacity: 1;
+}
+.spinning {
+  animation: spin 0.85s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--normal);
+  animation-timing-function: var(--ease);
+}
+:root[data-motion='false'] *,
+:root[data-motion='false'] *::after,
+:root[data-motion='false'] *::before {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after,
+  *::before {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

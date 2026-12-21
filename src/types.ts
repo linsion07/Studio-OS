@@ -45,6 +45,7 @@ export interface Settings {
   school: string
   logo: string
   pdfTemplate: 'official' | 'compact'
+  appearance: 'classic' | 'airy'
   theme: 'light' | 'dark' | 'system'
   motion: boolean
   demo: boolean

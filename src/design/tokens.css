@@ -1,0 +1,110 @@
+:root {
+  --brand: #6749b9;
+  --body-size: 87.5%;
+  --control-radius: 8px;
+  --nav-height: 38px;
+  --rail: 56px;
+  font:
+    var(--body-size)/1.5 'Segoe UI Variable',
+    'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  color-scheme: light;
+  --page: #f8f8fa;
+  --side: #f9f9fc;
+  --surface: #ffffff;
+  --subtle: #f2f3f8;
+  --hover: #eceef5;
+  --text: #212336;
+  --muted: #565e73;
+  --line: #e1e4ee;
+  --input-line: #c9cddd;
+  --accent: #6749b9;
+  --accent-text: #5f42ac;
+  --accent-soft: #edeafd;
+  --on-accent: #ffffff;
+  --good: #206c53;
+  --good-soft: #e7f4ee;
+  --warn: #855113;
+  --warn-soft: #fff1d9;
+  --bad: #a33847;
+  --bad-soft: #fdebef;
+  --chart-bar: #d5cef6;
+  --chart-hover: #ab9dec;
+  --shadow: 0 14px 42px #18163726;
+  --fast: 140ms;
+  --normal: 180ms;
+  --sheet: 220ms;
+  --ease: cubic-bezier(0.2, 0.65, 0.28, 1);
+  --radius: 14px;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #19191d;
+  --side: #1c1c21;
+  --surface: #212126;
+  --subtle: #2b2b32;
+  --hover: #33343b;
+  --text: #f0f0fa;
+  --muted: #b0b5c8;
+  --line: #37373f;
+  --input-line: #535972;
+  --accent: #b9adff;
+  --accent-text: #c0b6ff;
+  --accent-soft: #343057;
+  --on-accent: #201641;
+  --good: #9bdfc4;
+  --good-soft: #233c37;
+  --warn: #f4cc86;
+  --warn-soft: #483926;
+  --bad: #ffacb9;
+  --bad-soft: #4b2b38;
+  --chart-bar: #544989;
+  --chart-hover: #7869ba;
+  --shadow: 0 16px 44px #0008;
+}
+:root[data-motion='false'] {
+  --fast: 0ms;
+  --normal: 0ms;
+  --sheet: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fast: 0ms;
+    --normal: 0ms;
+    --sheet: 0ms;
+  }
+}
+:root {
+  --layout: 260ms;
+  --selected-surface: #fff;
+  --nav-hover: #3d32550d;
+  --blush: #f6edf1;
+  --haze: #ebeaf6;
+  --rail-active: #e6dff8;
+  --bar: #9883d2;
+  --secondary-bar: #779d98;
+}
+:root[data-theme='dark'] {
+  --selected-surface: #34323d;
+  --nav-hover: #ffffff0c;
+  --blush: #31252e;
+  --haze: #242538;
+  --rail-active: #40375c;
+  --bar: #afa0e3;
+  --secondary-bar: #84b9b2;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --layout: 0ms;
+  }
+}
+:root[data-motion='false'] {
+  --layout: 0ms;
+}

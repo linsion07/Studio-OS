@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useDirectory, jump } from '../design/navigation'
 import AboutStudio from './AboutStudio.vue'
 import ModelSettings from './proposals/ModelSettings.vue'
 import { computed, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import {version} from '../../package.json'
+import {PanelsTopLeft} from 'lucide-vue-next'
+import { RouterLink, useRouter } from 'vue-router'
 import {
   ArrowRight,
   Cloud,
@@ -23,6 +26,7 @@ import type { Settings } from '../types'
 import { sharedApi, sharedRoleLabels } from '../shared'
 import Dialog from '../ui/Dialog.vue'
 
+const router=useRouter()
 const store = useWorkspace()
 const applicant=ref(store.settings.applicant||'')
 const department=ref(store.settings.department||'')
@@ -231,6 +235,17 @@ async function toggleDemo(next: boolean) {
     await apply({ demo: false }, '已返回本地工作区')
   }
 }
+useDirectory(()=>[
+  {label:'偏好设置',rows:[
+    {label:'外观与动效',icon:Monitor,run:()=>jump('appearance')},
+    {label:'共享协作',icon:Users,run:()=>jump('shared')},
+    {label:'工作室与模板',icon:FileText,run:()=>jump('identity')},
+    {label:'AI 商品识别',disabled:store.settings.demo,run:()=>jump('model')},
+    {label:'连接与服务',icon:KeyRound,run:()=>jump('integrations')},
+    {label:'关于 Studio OS',icon:Database,run:()=>{aboutOpen.value=true}},
+    {label:'组件预览',icon:PanelsTopLeft,run:()=>router.push('/preview')},
+  ]}
+])
 </script>
 
 <template>
@@ -240,11 +255,37 @@ async function toggleDemo(next: boolean) {
         <h1>系统设置</h1>
         <p>管理账号与共享服务、学校与工作室信息、PDF 模板、外观与本地数据。</p>
       </div>
-      <span class="tag accent">v0.5.1</span>
+      <span class="tag accent">v{{version}}</span>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <ModelSettings v-if="!store.settings.demo"/><section id="shared" class="panel">
+            <section class="panel" id="appearance">
+          <div class="panel-head"><h2 class="row"><Monitor :size="16" />外观与动效</h2><RouterLink class="text-button" to="/preview">组件预览 <ArrowRight/></RouterLink></div>
+          <div class="settings-row">
+            <span class="detail-label"><b>桌面样式</b><small>经典使用实色分栏，轻透为导航区加入柔和底色</small></span>
+            <div class="seg" aria-label="桌面样式">
+              <button v-for="style in (['classic','airy'] as const)" :key="style" :aria-pressed="store.settings.appearance===style" :disabled="busy" @click="apply({appearance:style})">{{ style==='classic'?'经典':'轻透' }}</button>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="detail-label"><b>主题</b><small>应用界面与图表同步切换，支持浅色与深色</small></span>
+            <div class="seg" aria-label="主题">
+              <button v-for="[key, label] in themes" :key="key" :aria-pressed="store.settings.theme === key" :disabled="busy" @click="apply({ theme: key })">
+                {{ label }}
+              </button>
+            </div>
+          </div>
+          <label class="settings-row">
+            <span class="detail-label"><b>界面动画</b><small>控制页面、数值过渡，并遵循系统减少动态效果设置</small></span>
+            <input
+              :checked="store.settings.motion"
+              :disabled="busy"
+              type="checkbox" role="switch"
+              @change="apply({ motion: ($event.target as HTMLInputElement).checked })"
+            />
+          </label>
+        </section>
+    <ModelSettings id="model" v-if="!store.settings.demo"/><section id="shared" class="panel">
       <div class="panel-head">
         <div>
           <h2 class="row"><Users :size="16" />账号与共享协作服务</h2>
@@ -334,7 +375,7 @@ async function toggleDemo(next: boolean) {
 
     <div class="settings-columns">
       <div class="settings-column">
-        <section class="panel">
+        <section id="identity" class="panel">
           <div class="panel-head">
             <div>
               <h2 class="row"><FileText :size="16" />学校、工作室与 PDF 模板</h2>
@@ -404,30 +445,11 @@ async function toggleDemo(next: boolean) {
           </form>
         </section>
 
-        <section class="panel">
-          <div class="panel-head"><h2 class="row"><Monitor :size="16" />外观与动效</h2></div>
-          <div class="settings-row">
-            <span class="detail-label"><b>主题</b><small>应用界面与图表同步切换，支持浅色与深色</small></span>
-            <div class="seg" aria-label="主题">
-              <button v-for="[key, label] in themes" :key="key" :aria-pressed="store.settings.theme === key" :disabled="busy" @click="apply({ theme: key })">
-                {{ label }}
-              </button>
-            </div>
-          </div>
-          <label class="settings-row">
-            <span class="detail-label"><b>界面动画</b><small>控制页面、数值过渡，并遵循系统减少动态效果设置</small></span>
-            <input
-              :checked="store.settings.motion"
-              :disabled="busy"
-              type="checkbox"
-              @change="apply({ motion: ($event.target as HTMLInputElement).checked })"
-            />
-          </label>
-        </section>
+
       </div>
 
       <div class="settings-column">
-        <section class="panel">
+        <section id="integrations" class="panel">
           <div class="panel-head"><h2 class="row"><KeyRound :size="16" />连接与服务</h2></div>
           <RouterLink :to="{ name: 'github' }" class="settings-row">
             <span class="detail-label"><b>GitHub 连接</b><small>Token 保存在 Windows 凭据管理器，不写入数据库或日志</small></span>
@@ -442,7 +464,7 @@ async function toggleDemo(next: boolean) {
             <input
               :checked="store.settings.demo"
               :disabled="busy"
-              type="checkbox"
+              type="checkbox" role="switch"
               @change="toggleDemo(($event.target as HTMLInputElement).checked)"
             />
           </label>

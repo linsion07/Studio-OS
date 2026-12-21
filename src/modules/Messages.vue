@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDirectory } from '../design/navigation'
 import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { BellRing, CheckCheck, ChevronRight, Cloud, Laptop, RefreshCw, Search } from 'lucide-vue-next'
@@ -94,6 +95,13 @@ const timeText = (item: Notice) => {
   }
   return item.date || ''
 }
+useDirectory(()=>[
+  {label:'收件箱',rows:[
+    {label:'全部消息',count:store.notices.length,active:!kind.value&&tab.value==='all',run:()=>{pickKind('');pickTab('all')}},
+    {label:'未读消息',count:unread.value,active:tab.value==='unread'&&!kind.value,run:()=>{pickKind('');pickTab('unread')}},
+  ]},
+  {label:'消息类型',rows:kinds.map(k=>({label:noticeKindLabels[k],active:kind.value===k,run:()=>pickKind(k)}))}
+])
 </script>
 
 <template>
@@ -157,7 +165,7 @@ const timeText = (item: Notice) => {
       </div>
 
       <Empty v-if="!shown.length" title="暂无通知" detail="调整筛选条件，或等待协作与申报动态。" />
-      <div v-else class="notice-list">
+      <TransitionGroup v-else name="flow" tag="div" class="notice-list">
         <article v-for="item in shown" :key="item.id" class="notice-card" :class="{ unread: !item.read }">
           <span class="notice-dot" :aria-label="item.read ? '已读' : '未读'"></span>
           <div class="detail-label grow">
@@ -176,7 +184,7 @@ const timeText = (item: Notice) => {
             <span v-else class="tag good">已读</span>
           </div>
         </article>
-      </div>
+      </TransitionGroup>
       <Pager :page="page" :size="size" :total="filtered.length" @update="page = $event" />
     </section>
   </div>

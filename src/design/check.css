@@ -1,0 +1,71 @@
+.material-checkbox {
+  position: relative;
+  inline-size: 25px;
+  block-size: 28px;
+  display: grid;
+  place-items: center;
+}
+.material-checkbox input[type='checkbox'] {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.material-checkbox-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 16px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--on-accent);
+  pointer-events: none;
+  transition:
+    background-color var(--normal) var(--ease),
+    border-color var(--normal) var(--ease),
+    transform var(--normal) var(--ease);
+}
+.material-checkbox-mark svg {
+  opacity: 0;
+  transform: scale(0.65);
+  transition:
+    opacity var(--fast) var(--ease),
+    transform var(--normal) var(--ease);
+}
+.material-checkbox input:is(:checked, :indeterminate) + span {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.material-checkbox input:is(:checked, :indeterminate) + span svg {
+  opacity: 1;
+  transform: scale(1);
+}
+.material-checkbox input:hover:not(:disabled) + span {
+  border-color: var(--accent);
+}
+.material-checkbox input:active:not(:disabled) + span {
+  transform: scale(0.9);
+  transition-duration: var(--fast);
+}
+.material-checkbox input:focus-visible + span {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.material-checkbox input:disabled + span {
+  opacity: 0.55;
+}
+@media (forced-colors: active) {
+  .material-checkbox input[type='checkbox'] {
+    position: static;
+    inline-size: 16px;
+    block-size: 16px;
+    opacity: 1;
+  }
+  .material-checkbox-mark {
+    display: none;
+  }
+}
