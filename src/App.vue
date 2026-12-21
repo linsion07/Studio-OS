@@ -199,7 +199,7 @@ function shortcuts(event: KeyboardEvent) {
     assistant()
   }
   if (event.ctrlKey && event.shiftKey && !event.repeat && event.key.toLowerCase() === 'v') {
-    if (route.name === 'material') return
+    if (route.name === 'material' || (event.target instanceof Element && event.target.closest('.studio-chat'))) return
     event.preventDefault()
     ai.openImport(route.name === 'assets' ? 'asset' : 'draft', true)
   }

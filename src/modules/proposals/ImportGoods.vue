@@ -10,6 +10,7 @@ import { normalizeContent, type Material } from './api'
 import './flow.css'
 import { useModels, label } from '../ai/models'
 import type { Usage } from '../ai/meter'
+import { safeLink, cleanPage } from '../ai/source'
 import GoodsReview from '../ai/GoodsReview.vue'
 import { material, packed, toAsset, sensitive as privacy, type Product } from '../ai/goods'
 import { blank, picture, scaled, validUrl } from './plan'
@@ -17,7 +18,7 @@ const props = defineProps<{
   target?: 'draft' | 'asset' | 'append'
   clipboard?: boolean
   initial?: string
-  pictures?: File[]
+  pictures?: string[]
 }>()
 const destination = ref(props.target || 'append')
 const store = useWorkspace(),
@@ -31,7 +32,7 @@ const draftId = 't-' + crypto.randomUUID()
 const emit = defineEmits<{ close: []; add: [rows: Material[]] }>()
 const text = ref(props.initial || ''),
   link = ref(''),
-  images = ref<string[]>([]),
+  images = ref<string[]>([...(props.pictures || [])]),
   busy = ref(false),
   error = ref(''),
   models = useModels(),
@@ -42,8 +43,7 @@ const text = ref(props.initial || ''),
 const previous = ref<Product[]>([])
 let id = ''
 onMounted(async () => {
-  if (props.pictures?.length) void files(props.pictures)
-  else if (props.clipboard) void clipboard()
+  if (props.clipboard) void clipboard()
   if (/^https?:\/\/\S+$/i.test(text.value.trim())) {
     link.value = text.value.trim()
     text.value = ''
@@ -112,14 +112,6 @@ async function clipboard() {
     error.value = '请在文本框中按 Ctrl+V 粘贴商品文字或截图'
   }
 }
-function safeLink(s: string) {
-  if (!validUrl(s)) throw Error('请检查链接或使用截图、文字')
-  const u = new URL(s)
-  u.hash = ''
-  for (const k of [...u.searchParams.keys()])
-    if (!/^(id|sku|skuId|productId|itemId|goods_id|item_id)$/i.test(k)) u.searchParams.delete(k)
-  return u.href
-}
 async function run(page = false) {
   if (busy.value) return
   busy.value = true
@@ -132,14 +124,7 @@ async function run(page = false) {
       link.value = raw
       const html = await invoke<string>('recognize', { id, url: raw, text: '', image: '' })
       if (rid !== id) return
-      if (html.length > 2500000) throw Error()
-      const cleaned = html
-        .replace(/<(script|style|noscript|svg|footer|nav|header)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/&nbsp;|\s+/g, ' ')
-        .trim()
-      if (cleaned.length < 25 || /安全验证|访问受限|验证码|登录后查看|captcha/i.test(cleaned)) throw Error()
-      text.value = cleaned.slice(0, 9000)
+      text.value = cleanPage(html)
       review.value = false
       return
     }

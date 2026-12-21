@@ -2,6 +2,8 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   ArrowUp,
+  ImagePlus,
+  Link2,
   Box,
   Boxes,
   ClipboardList,
@@ -25,6 +27,8 @@ import { assetStatusLabels, quantityText } from '../../types'
 import { useDirectory } from '../../design/navigation'
 import { useMonitor } from '../github/monitor'
 import { brief } from '../github/snapshot'
+import ConversationPlan from './ConversationPlan.vue'
+import { previousSheet } from './conversation'
 import { useAssistant } from './assistant'
 
 const props = defineProps<{ compact?: boolean }>()
@@ -40,6 +44,21 @@ const models = useModels(),
   history = ref(false),
   keyword = ref(''),
   feed = ref<HTMLElement>()
+const uploader = ref<HTMLInputElement>()
+const latest = computed(() => previousSheet(ai.active?.messages || []))
+const host = (url: string) => {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return '请检查链接'
+  }
+}
+function upload() {
+  const el = uploader.value
+  if (!el) return
+  void ai.attach(Array.from(el.files || []))
+  el.value = ''
+}
 const list = computed(() =>
   store.assets
     .filter((a) =>
@@ -56,8 +75,17 @@ if (!props.compact)
           {
             label: '助手',
             rows: [
-              { label: '新建对话', icon: Plus, disabled: ai.busy, run: () => select() },
-              { label: '商品识别', icon: ScanLine, run: () => ai.openImport('draft') },
+              {
+                label: '新建对话',
+                icon: Plus,
+                disabled: ai.busy,
+                run: () => select(),
+              },
+              {
+                label: '商品识别',
+                icon: ScanLine,
+                run: () => ai.openImport('draft'),
+              },
               { label: '查询库存', icon: Boxes, run: showStock },
             ],
           },
@@ -95,6 +123,23 @@ watch(
   },
 )
 watch(() => ai.active?.id, scroll)
+watch(
+  () => ai.active?.messages.length,
+  () => {
+    stock.value = false
+    history.value = false
+    void scroll()
+  },
+)
+watch(
+  () => ai.active?.messages.at(-1)?.sheet,
+  async (s) => {
+    if (s) {
+      await nextTick()
+      feed.value?.lastElementChild?.scrollIntoView({ block: 'start' })
+    }
+  },
+)
 onMounted(async () => {
   void scroll()
   if (store.settings.demo) return
@@ -123,12 +168,19 @@ function github() {
 function paste(e: ClipboardEvent) {
   if (e.clipboardData?.files.length) {
     e.preventDefault()
-    ai.openImport('draft', false, '', Array.from(e.clipboardData.files))
+    void ai.attach(Array.from(e.clipboardData.files))
   }
 }
 function submit() {
-  if (/^https?:\/\/\S+$/i.test(ai.input.trim())) ai.openImport('draft', false, ai.input.trim())
-  else void ai.send()
+  if (!ai.busy) void ai.send()
+}
+function suggest(kind: 'draft' | 'asset') {
+  if (ai.busy) return
+  ai.input =
+    (kind === 'draft' ? '帮我整理这批商品，拟一份采购申请。' : '这些商品已经买回来了，帮我整理入库清单。') +
+    ' ' +
+    ai.input
+  document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
 }
 function key(e: KeyboardEvent) {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -138,7 +190,7 @@ function key(e: KeyboardEvent) {
 }
 </script>
 <template>
-  <section class="studio-chat" :class="{ compact }" @paste="paste">
+  <section class="studio-chat" :class="{ compact }">
     <header v-if="!store.settings.demo" class="row">
       <b class="row grow ellip"
         ><Sparkles :size="17" /> <span class="ellip">{{ ai.active?.title || '新对话' }}</span></b
@@ -212,10 +264,10 @@ function key(e: KeyboardEvent) {
         <h1>今天想完成什么？</h1>
         <p class="muted">从一张购物车截图、一件库存或一次代码更新开始。</p>
         <div class="choices">
-          <button @click="ai.openImport('draft', false, ai.input)">
-            <ScanLine /><span>识别商品<small>链接、文字与购物车截图</small></span>
+          <button @click="suggest('draft')">
+            <ScanLine /><span>拟采购申请<small>链接、文字与购物车截图</small></span>
           </button>
-          <button @click="ai.openImport('asset', false, ai.input)">
+          <button @click="suggest('asset')">
             <PackagePlus /><span>已购入库<small>核对数量与存放位置</small></span>
           </button>
           <button @click="stock = true">
@@ -235,7 +287,12 @@ function key(e: KeyboardEvent) {
           <b v-if="m.role === 'assistant'" class="row"
             ><Sparkles :size="16" />Studio AI <small class="ellip">{{ m.model }}</small></b
           >
-          <p>{{ m.content || (ai.busy ? '正在生成…' : '未收到回答') }}</p>
+          <small class="row wrap" v-if="m.photos || m.domains?.length"
+            ><span v-if="m.photos">{{ m.photos }} 张图片</span
+            ><span v-for="(domain, d) in m.domains" :key="d">{{ domain }}</span></small
+          >
+          <p>{{ m.content || (ai.busy ? ai.stage : '未收到回答') }}</p>
+          <ConversationPlan v-if="m.sheet" :sheet="m.sheet" :latest="m.sheet === latest" />
           <small v-if="m.incomplete && !ai.busy">回答未完成</small>
         </article>
       </div>
@@ -250,24 +307,91 @@ function key(e: KeyboardEvent) {
             切换到备用 · {{ label(backup) }}
           </button>
         </div>
-        <div class="composer">
+        <div
+          class="composer"
+          @paste="paste"
+          @dragover.prevent
+          @drop.prevent="ai.attach(Array.from($event.dataTransfer?.files || []))"
+        >
+          <div v-if="ai.attached || ai.processing" class="attachments">
+            <div v-for="(src, i) in ai.images" :key="i" class="photo">
+              <img :src="src" :alt="'待发送图片 ' + (i + 1)" />
+              <button
+                class="remove"
+                :aria-label="'移除图片 ' + (i + 1)"
+                :disabled="ai.busy"
+                @click="ai.images.splice(i, 1)"
+              >
+                <X :size="13" />
+              </button>
+            </div>
+            <div v-for="url in ai.parts.links" :key="url" class="url row">
+              <Link2 :size="14" /><span class="ellip">{{ host(url) }}</span
+              ><button
+                :disabled="ai.busy"
+                :aria-label="'移除链接 ' + host(url)"
+                class="icon-button"
+                @click="ai.removeLink(url)"
+              >
+                <X />
+              </button>
+            </div>
+            <small v-if="ai.processing" role="status">处理图片中…</small>
+          </div>
           <textarea
             v-model="ai.input"
+            :readonly="ai.busy && !ai.processing"
             @keydown="key"
             rows="3"
             maxlength="12000"
-            placeholder="输入问题，或粘贴商品链接与截图…"
+            placeholder="输入问题，可同时粘贴图片和商品链接…"
             aria-label="向 Studio AI 提问"
           />
+          <div v-if="ai.attached" class="review row wrap">
+            <label class="row small"
+              ><input type="checkbox" v-model="ai.review" />已检查内容，不含个人信息</label
+            >
+            <label v-if="ai.parts.links.length" class="row small"
+              ><input type="checkbox" v-model="ai.skip" />仅读取我的输入</label
+            >
+            <small v-if="ai.parts.links.length && !ai.skip">发送时读取公开网页</small>
+            <small v-if="ai.images.length && model?.vision !== 'yes'">{{
+              !model || model.vision === 'no' ? '请配置视觉模型，或改用商品文字' : '需支持图片的模型'
+            }}</small>
+          </div>
           <div class="row wrap">
+            <input
+              ref="uploader"
+              hidden
+              multiple
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              @change="upload"
+            />
+            <button
+              class="icon-button"
+              aria-label="添加图片"
+              title="添加图片 · 支持粘贴和拖放"
+              :disabled="ai.busy"
+              @click="uploader?.click()"
+            >
+              <ImagePlus />
+            </button>
             <button
               class="text-button"
-              title="从剪贴板导入 · Ctrl+Shift+V"
-              @click="ai.openImport('draft', false, ai.input)"
+              :disabled="ai.busy"
+              title="直接打开商品导入表单"
+              @click="ai.openImport('draft', false, ai.input, ai.images)"
             >
               <FilePlus2 />商品导入
             </button>
-            <button class="icon-button" title="附加库存" aria-label="附加库存" @click="showStock">
+            <button
+              class="icon-button"
+              title="附加库存"
+              aria-label="附加库存"
+              :disabled="ai.busy"
+              @click="showStock"
+            >
               <ClipboardList />
             </button>
             <button class="text-button" v-if="!compact && !ai.active" @click="purchase" :disabled="ai.busy">
@@ -286,18 +410,23 @@ function key(e: KeyboardEvent) {
                     : Number(($event.target as HTMLSelectElement).value)
               "
             >
-              <option value="">{{ tasks[ai.task] }} · {{ models.choose(ai.task)?.model }}</option>
-              <option v-for="p in models.profiles" :key="p.slot" :value="p.slot">{{ label(p) }}</option>
+              <option value="">
+                {{ tasks[ai.mode] }} ·
+                {{ models.choose(ai.mode)?.model || '未配置' }}
+              </option>
+              <option v-for="p in models.profiles" :key="p.slot" :value="p.slot">
+                {{ label(p) }}
+              </option>
             </select>
             <RouterLink class="small ellip" to="/settings/model" @click="ai.drawer = false">{{
               model ? '模型设置' : '配置模型'
             }}</RouterLink>
-            <button class="button primary" v-if="ai.busy" @click="ai.stop"><Square />停止</button>
+            <button class="button primary" v-if="ai.stage" @click="ai.stop"><Square />停止</button>
             <button
               v-else
               class="button primary send"
               aria-label="发送"
-              :disabled="!ai.input.trim() || !ai.ready || (!model && !/^https?:/.test(ai.input))"
+              :disabled="!ai.canSend"
               @click="submit"
             >
               <ArrowUp />
@@ -306,13 +435,79 @@ function key(e: KeyboardEvent) {
         </div>
         <small
           ><template v-if="model">{{ model.name }} · {{ model.base }} · </template>发送时附带最近 10
-          条消息。请勿发送隐私信息。</small
+          条消息和相关清单。图片仅用于本次分析。</small
         >
       </footer>
     </template>
   </section>
 </template>
 <style scoped>
+.attachments {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow: auto;
+  padding: 2px 0 6px;
+}
+.photo {
+  position: relative;
+  flex: none;
+}
+.photo img {
+  display: block;
+  width: 66px;
+  height: 58px;
+  object-fit: contain;
+  background: var(--subtle);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.remove {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.remove:hover {
+  background: var(--hover);
+}
+.url {
+  flex: none;
+  max-width: 230px;
+  padding-left: 10px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.88rem;
+}
+.review {
+  padding: 6px 0 10px;
+  color: var(--muted);
+}
+.review .row {
+  gap: 5px;
+}
+.compact .assistant {
+  padding: 4px 0;
+}
+.compact .composer {
+  padding: 8px;
+}
+.compact footer {
+  max-height: 56%;
+  overflow: auto;
+}
+.compact footer textarea {
+  height: 65px;
+}
 .picker {
   min-width: 100px;
   width: 135px;
@@ -476,6 +671,17 @@ footer {
 }
 .compact h1 {
   font-size: 1.3rem;
+}
+@media (max-height: 680px) {
+  .studio-chat {
+    gap: 10px;
+  }
+  .composer textarea {
+    height: 54px;
+  }
+  .center .choices small {
+    display: none;
+  }
 }
 @media (max-height: 760px) {
   .symbol {

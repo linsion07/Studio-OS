@@ -18,9 +18,12 @@ import CommandMenu from '../ui/CommandMenu.vue'
 import Dialog from '../ui/Dialog.vue'
 import ThemePreview from '../ui/ThemePreview.vue'
 const sampleTheme=ref('light')
+import PlanSummary from './ai/PlanSummary.vue'
+import {blank} from './proposals/plan'
 import NumberTicker from '../ui/NumberTicker.vue'
 
 const selected = ref(false)
+const example={id:'preview',title:'桥梁结构模型材料',intent:'purchase' as const,purpose:'制作桥梁桁架',background:'',necessity:'',selectionRationale:'',rows:[{...blank(),name:'椴木板',specification:'300 × 200 × 3 mm',quantityMilli:2000,unit:'张',priceCents:1200,alternative:false}]}
 const dialog = ref(false)
 const menu = ref<InstanceType<typeof CommandMenu>>()
 const sample = () => ['开发板', '传感器', '连接线'].map((label, id) => ({ label, id, checked: id === 0 }))
@@ -160,6 +163,7 @@ useDirectory(() => [
       <p v-if="!filtered.length" class="muted">没有匹配的示例材料</p>
       <CommandMenu ref="menu" :items="actions" />
     </section>
+    <section><h2>对话清单预览</h2><PlanSummary :sheet="example" preview/></section>
     <section id="palette">
       <h2>语义颜色</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0">
 <ThemePreview v-for="tone in (['light','dark','system'] as const)" :key="tone" :mode="tone" :label="tone==='light'?'浅色':tone==='dark'?'深色':'跟随系统'" :selected="tone===sampleTheme" @click="sampleTheme=tone"/></div>

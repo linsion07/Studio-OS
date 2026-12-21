@@ -8,7 +8,7 @@ import { blank } from '../proposals/plan'
 import { money, subtotal } from '../proposals/api'
 import { candidates, packed, type Product } from './goods'
 const rows = defineModel<Product[]>({ required: true })
-const props = defineProps<{ receiving: boolean }>()
+const props = defineProps<{ receiving: boolean; conversational?: boolean }>()
 const store = useWorkspace()
 const total = computed(() =>
   rows.value.filter((row) => props.receiving || !row.alternative).reduce((n, row) => n + subtotal(row), 0),
@@ -22,7 +22,7 @@ const matches = computed(() => rows.value.map((row) => candidates(row, store.ass
     <button class="button" :disabled="rows.length >= 60" @click="rows.push(blank())"><Plus />补充商品</button>
   </div>
   <small v-if="!receiving"
-    >默认保留为备选。勾选纳入采购后才计入预算，缺价项不计金额。库存匹配只供核对。</small
+    >{{ conversational ? '请核对本次选购范围。' : '默认保留为备选。' }}勾选纳入采购后才计入预算，缺价项不计金额。库存匹配只供核对。</small
   >
   <small v-else>列表中的每一项将新建独立实体档案，请移除重复项。拆包时填写每包数量和单件单位。</small>
   <div class="review-row" v-for="(row, i) in rows" :key="row.id">
