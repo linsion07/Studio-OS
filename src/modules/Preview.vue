@@ -16,6 +16,8 @@ import ActionButton from '../ui/ActionButton.vue'
 import Checkbox from '../ui/Checkbox.vue'
 import CommandMenu from '../ui/CommandMenu.vue'
 import Dialog from '../ui/Dialog.vue'
+import ThemePreview from '../ui/ThemePreview.vue'
+const sampleTheme=ref('light')
 import NumberTicker from '../ui/NumberTicker.vue'
 
 const selected = ref(false)
@@ -159,7 +161,8 @@ useDirectory(() => [
       <CommandMenu ref="menu" :items="actions" />
     </section>
     <section id="palette">
-      <h2>语义颜色</h2>
+      <h2>语义颜色</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0">
+<ThemePreview v-for="tone in (['light','dark','system'] as const)" :key="tone" :mode="tone" :label="tone==='light'?'浅色':tone==='dark'?'深色':'跟随系统'" :selected="tone===sampleTheme" @click="sampleTheme=tone"/></div>
       <div class="row wrap">
         <span
           v-for="(text, tone) in { accent: '选中', good: '已完成', warn: '待核实', bad: '出错' }"

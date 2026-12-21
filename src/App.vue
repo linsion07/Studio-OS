@@ -328,7 +328,7 @@ onBeforeUnmount(() => {
         </div>
         <RouterView v-else v-slot="{ Component }">
           <Transition name="screen">
-            <component :is="Component" :key="route.fullPath" />
+            <component :is="Component" :key="route.name==='settings'?'settings':route.fullPath" />
           </Transition>
         </RouterView>
       </main>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { ImagePlus, ScanLine } from 'lucide-vue-next'
 import Dialog from '../../ui/Dialog.vue'
@@ -8,6 +8,8 @@ import { useWorkspace } from '../../store'
 import { useProposalRepository } from './repository'
 import { normalizeContent, type Material } from './api'
 import './flow.css'
+import { useModels, label } from '../ai/models'
+import type { Usage } from '../ai/meter'
 import GoodsReview from '../ai/GoodsReview.vue'
 import { material, packed, toAsset, sensitive as privacy, type Product } from '../ai/goods'
 import { blank, picture, scaled, validUrl } from './plan'
@@ -32,7 +34,9 @@ const text = ref(props.initial || ''),
   images = ref<string[]>([]),
   busy = ref(false),
   error = ref(''),
-  model = ref(''),
+  models = useModels(),
+  chosen = ref<number>(),
+  model = computed(() => models.choose(images.value.length ? 'vision' : 'goods', chosen.value)),
   review = ref(false),
   items = ref<Product[]>([])
 const previous = ref<Product[]>([])
@@ -44,14 +48,15 @@ onMounted(async () => {
     link.value = text.value.trim()
     text.value = ''
   }
-  try {
-    const c = await invoke<{ model: string; base: string }>('model_profile')
-    if (c.model) model.value = c.model + ' · ' + new URL(c.base).host
-  } catch {
-    error.value = '读取配置失败'
-  }
+  await models.start()
 })
-watch([text, images, link], () => (review.value = false), { deep: true })
+watch(
+  () => !!images.value.length,
+  () => {
+    chosen.value = undefined
+  },
+)
+watch([text, images, link, model], () => (review.value = false), { deep: true })
 function stop() {
   if (id) void invoke('cancel_service', { id })
   id = ''
@@ -143,7 +148,20 @@ async function run(page = false) {
       throw Error('请检查识别内容与设置')
     if (privacy(source) || /https?:\/\//i.test(source))
       throw Error('请删除个人信息、账号及链接。商品链接请单独填写在链接栏。')
-    const result = await invoke<string>('recognize', { id, text: source, image: '', images: images.value })
+    models.check()
+    const profile = model.value
+    const response = await invoke<{ content: string; usage: Usage | null }>('recognize', {
+      id,
+      slot: profile.slot,
+      text: source,
+      image: '',
+      images: images.value,
+    })
+    models.record(profile, response.usage)
+    const result = response.content
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```$/, '')
     if (rid !== id) return
     const data = JSON.parse(result).products
     if (!Array.isArray(data) || !data.length || data.length > 60)
@@ -294,7 +312,22 @@ async function submit() {
         }}</small>
       </div>
       <template v-if="!items.length">
-        <p class="muted">{{ model || '请先在系统设置中配置 AI 商品识别' }}</p>
+        <div class="row wrap">
+          <select aria-label="商品识别模型" :disabled="busy" style="max-width: 100%" v-model="chosen">
+            <option :value="undefined">{{ images.length ? '截图' : '文字' }} · 按任务分配</option>
+            <option
+              v-for="p in models.profiles"
+              :key="p.slot"
+              :value="p.slot"
+              :disabled="!!images.length && p.vision === 'no'"
+            >
+              {{ label(p) }}
+            </option></select
+          ><small class="grow" style="overflow-wrap: anywhere">{{
+            model ? label(model) + ' · ' + model.base : models.error || '请在系统设置中配置相应模型'
+          }}</small>
+          <span class="tag warn" v-if="images.length && model?.vision === 'unknown'">视觉待核实</span>
+        </div>
         <div class="row">
           <input
             class="grow"

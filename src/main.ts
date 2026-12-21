@@ -22,7 +22,7 @@ const router = createRouter({
     { path: '/messages', name: 'messages', component: () => import('./modules/Messages.vue') },
     { path: '/github', name: 'github', component: () => import('./modules/Services.vue') },
     { path: '/preview', name: 'preview', component: () => import('./modules/Preview.vue') },
-    { path: '/settings', name: 'settings', component: () => import('./modules/Settings.vue') },
+    { path: '/settings/:section?', name: 'settings', component: () => import('./modules/Settings.vue') },
     { path: '/proposals', redirect: { name: 'materials' } },
     {
       path: '/approvals',

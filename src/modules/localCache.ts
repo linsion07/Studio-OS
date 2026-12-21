@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export function localCache<T>(scope: 'assistant' | 'monitor') {
+export function localCache<T>(scope: 'assistant' | 'monitor' | 'models') {
   let queue = Promise.resolve()
   return {
     async read() {

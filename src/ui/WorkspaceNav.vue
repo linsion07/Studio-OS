@@ -183,7 +183,7 @@ watch(current, () => scroll.value?.scrollTo(0, 0))
             </RouterLink>
           </nav>
           <RouterLink
-            v-else-if="page"
+            v-else-if="page && route.name!=='settings'"
             class="dir-row settings-link selected"
             :to="{ name: page.name }"
             @click="emit('dismiss')"

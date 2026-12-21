@@ -26,10 +26,11 @@
 
 ## 复用入口
 
-[组件预览](src/modules/Preview.vue) 位于「系统设置 → 组件预览」。可以切换成功或失败、禁用按钮、打开弹窗，右键列表添加、置顶、删除或恢复本页示例。示例只驻留内存。
+[组件预览](src/modules/Preview.vue) 位于「系统设置 → 数据与高级 → 开发者工具 → 组件预览」。可以切换成功或失败、禁用按钮、打开弹窗，右键列表添加、置顶、删除或恢复本页示例。示例只驻留内存。
 
 |场景|入口|约定|
 |---|---|---|
+|主题选择|src/ui/ThemePreview.vue|共用 3 个带选中状态的预览按钮，设置页内容区上限 944px|
 |动作反馈|src/ui/ActionButton.vue|action 返回 Promise，失败时拒绝，调用方提供具体错误信息|
 |勾选|src/ui/Checkbox.vue|传 label、checked、mixed，监听 change|
 |菜单|src/ui/CommandMenu.vue|传 Command 数组，右键或更多按钮调用 show，保留键盘入口|

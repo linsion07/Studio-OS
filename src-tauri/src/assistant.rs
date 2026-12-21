@@ -12,7 +12,7 @@ fn content(v: &Value) -> Result<&str, String> {
         .unwrap_or(""))
 }
 
-async fn stream(messages: Vec<Value>, channel: Channel<String>) -> Result<(), String> {
+async fn stream(messages: Vec<Value>, channel: Channel<String>, slot: u8) -> Result<Value, String> {
     if messages.is_empty()
         || messages.len() > 21
         || messages.iter().any(|m| {
@@ -22,9 +22,7 @@ async fn stream(messages: Vec<Value>, channel: Channel<String>) -> Result<(), St
     {
         return Err("对话过长，请新建对话或缩短输入".into());
     }
-    let profile = tauri::async_runtime::spawn_blocking(config)
-        .await
-        .map_err(|_| "配置读取中断")??;
+    let profile = providers::load(slot).await?;
     let base = profile["base"].as_str().ok_or("请先配置模型")?;
     endpoint(base)?;
     let mut req = Client::builder()
@@ -44,19 +42,23 @@ async fn stream(messages: Vec<Value>, channel: Channel<String>) -> Result<(), St
             .iter()
             .map(|m| json!({"role":m["role"],"content":m["content"]})),
     );
-    let mut response = req
-        .json(&json!({"model":profile["model"],"messages":history,"stream":true}))
-        .send()
-        .await
-        .map_err(network_error)?;
+    let mut body = json!({"model":profile["model"],"messages":history,"stream":true});
+    if profile["usage"] == true {
+        body["stream_options"] = json!({"include_usage":true})
+    }
+    let mut response = req.json(&body).send().await.map_err(network_error)?;
     if !response.status().is_success() {
         return Err(format!(
             "模型请求失败（{}），请核对密钥、模型及额度",
             response.status().as_u16()
         ));
     }
+    let mut usage = Value::Null;
     let mut size = 0;
     let mut send = |v: &Value| -> Result<(), String> {
+        if v["usage"].is_object() {
+            usage = v["usage"].clone()
+        }
         let s = content(v)?;
         if !s.is_empty() {
             size += s.len();
@@ -110,7 +112,7 @@ async fn stream(messages: Vec<Value>, channel: Channel<String>) -> Result<(), St
     if size == 0 {
         return Err("未获得文字回答".into());
     }
-    Ok(())
+    Ok(usage)
 }
 #[tauri::command]
 pub async fn chat(
@@ -118,7 +120,8 @@ pub async fn chat(
     id: String,
     messages: Vec<Value>,
     channel: Channel<String>,
-) -> Result<(), String> {
+    slot: u8,
+) -> Result<Value, String> {
     let (tx, rx) = oneshot::channel();
     {
         let mut pending = services.pending.lock().map_err(|_| "服务繁忙")?;
@@ -127,7 +130,7 @@ pub async fn chat(
         }
         pending.insert(id.clone(), tx);
     }
-    let result = tokio::select! {_=rx=>Err("已停止生成".into()),v=stream(messages,channel)=>v};
+    let result = tokio::select! {_=rx=>Err("已停止生成".into()),v=stream(messages,channel,slot)=>v};
     services.pending.lock().map_err(|_| "服务繁忙")?.remove(&id);
     result
 }

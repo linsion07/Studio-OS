@@ -9,7 +9,7 @@ pub async fn workspace_cache(
     scope: String,
     data: Option<String>,
 ) -> Result<Option<String>, String> {
-    if !matches!(scope.as_str(), "assistant" | "monitor")
+    if !matches!(scope.as_str(), "assistant" | "monitor" | "models")
         || data.as_ref().is_some_and(|s| s.len() > 4_000_000)
     {
         return Err("本地缓存超过限制，请清理历史".into());

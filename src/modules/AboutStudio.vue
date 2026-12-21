@@ -3,9 +3,7 @@ import { ref } from 'vue'
 import { ArrowUpRight, Boxes, Code2, Terminal, UserRound } from 'lucide-vue-next'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { version } from '../../package.json'
-import Dialog from '../ui/Dialog.vue'
 
-defineEmits<{ close: [] }>()
 const openError = ref('')
 const lead = {
   name: 'linsion07',
@@ -29,7 +27,6 @@ async function visit(url: string) {
 </script>
 
 <template>
-  <Dialog title="关于 Studio OS" @close="$emit('close')">
     <div class="dialog-body about-body">
       <div class="row about-brand">
         <span class="brand-mark"><Boxes :size="22" aria-hidden="true" /></span>
@@ -66,8 +63,6 @@ async function visit(url: string) {
       </section>
       <p v-if="openError" class="error" role="alert">{{ openError }}</p>
     </div>
-    <footer class="dialog-actions"><button class="button" @click="$emit('close')">完成</button></footer>
-  </Dialog>
 </template>
 
 <style scoped>

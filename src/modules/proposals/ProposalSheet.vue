@@ -3,6 +3,7 @@ import { useDirectory } from '../../design/navigation'
 import { ref, computed, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import {
+  Sparkles,
   ArrowLeft,
   Check,
   Plus,
@@ -20,6 +21,7 @@ import {
 import Dialog from '../../ui/Dialog.vue'
 import Pager from '../../ui/Pager.vue'
 import NumberTicker from '../../ui/NumberTicker.vue'
+import {useAssistant} from '../ai/assistant'
 import { useWorkspace } from '../../store'
 import type { SharedUser } from '../../shared'
 import { useProposalRepository } from './repository'
@@ -51,6 +53,7 @@ import PdfPreviewDialog from './PdfPreviewDialog.vue'
 import './proposals.css'
 import './flow.css'
 const props = defineProps<{ id: string }>()
+const assistant=useAssistant()
 const store = useWorkspace(),
   repo = useProposalRepository(),
   router = useRouter()
@@ -151,7 +154,13 @@ function travel(back = true) {
   changed()
 }
 const fromClipboard=ref(false)
+function prepareCopy(){
+  const {title,background,purpose}=draft.value
+  const lines=chosen.value.map(m=>[m.name,m.specification,m.quantityMilli/1000+m.unit].join(' · '))
+  assistant.explain(['请根据下列资料拟写采购背景、用途和必要性，分别列出，不编造价格或审批意见。',title,background,purpose,...lines].filter(Boolean).join('\n'),'purchase')
+}
 function keys(e: KeyboardEvent) {
+  if(e.target instanceof Element && e.target.closest('.assistant-drawer'))return
   if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='v'&&!modal.value&&!document.querySelector('dialog[open]')&&writable.value&&!busy.value&&!conflict.value){
     e.preventDefault()
     fromClipboard.value=true
@@ -604,6 +613,7 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
         <section class="panel paper" :key="step">
           <div class="panel-head">
             <h2>{{ ['采购想法', '材料清单', '最终方案', '工作室物料采购申请表'][step] }}</h2>
+            <button class="text-button" v-if="step===0&&writable&&!store.settings.demo" :disabled="assistant.busy" title="在助手中预览标题、背景、用途和选购清单，确认后再发送" @click="prepareCopy"><Sparkles/>拟写采购文案</button>
             <div class="row" v-if="step === 1 && writable">
               <button class="button" @click="() => {fromClipboard=false;modal='import'}"><ScanLine />AI 导入</button
               ><button class="button" id="add" @click="append([blank()])"><Plus />快速添加</button>

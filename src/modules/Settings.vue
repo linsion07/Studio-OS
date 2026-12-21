@@ -1,19 +1,19 @@
 <script setup lang="ts">
-import { useDirectory, jump } from '../design/navigation'
+import { useDirectory } from '../design/navigation'
 import AboutStudio from './AboutStudio.vue'
 import ModelSettings from './proposals/ModelSettings.vue'
 import { computed, ref, watch } from 'vue'
-import {version} from '../../package.json'
-import {PanelsTopLeft} from 'lucide-vue-next'
-import {onMounted} from 'vue'
-import { RouterLink, useRouter,useRoute } from 'vue-router'
+import ThemePreview from '../ui/ThemePreview.vue'
+import { Search, Keyboard, Info, Building2, UserRound, GitBranch, Sparkles } from 'lucide-vue-next'
+import { PanelsTopLeft } from 'lucide-vue-next'
+
+import { RouterLink, useRouter, useRoute } from 'vue-router'
 import {
   ArrowRight,
   Cloud,
   Database,
   FileText,
   ImageUp,
-  KeyRound,
   LogIn,
   LogOut,
   Monitor,
@@ -27,16 +27,16 @@ import type { Settings } from '../types'
 import { sharedApi, sharedRoleLabels } from '../shared'
 import Dialog from '../ui/Dialog.vue'
 
-const router=useRouter()
-const route=useRoute()
-onMounted(()=>{if(route.query.model)jump('model')})
+const router = useRouter()
+const route = useRoute()
+
 const store = useWorkspace()
-const applicant=ref(store.settings.applicant||'')
-const department=ref(store.settings.department||'')
+const applicant = ref(store.settings.applicant || '')
+const department = ref(store.settings.department || '')
 const studio = ref(store.settings.studio)
 const school = ref(store.settings.school)
 const busy = ref(false)
-const aboutOpen = ref(false)
+
 const error = ref('')
 const logoError = ref('')
 const logoBusy = ref(false)
@@ -95,7 +95,7 @@ function saveIdentity() {
     error.value = '工作室名称不能为空'
     return
   }
-  void apply({ applicant:applicant.value.trim(),department:department.value.trim(),studio: name, school: school.value.trim() }, '学校与工作室信息已保存')
+  void apply({ studio: name, school: school.value.trim() }, '学校与工作室信息已保存')
 }
 
 function pickLogo() {
@@ -238,279 +238,447 @@ async function toggleDemo(next: boolean) {
     await apply({ demo: false }, '已返回本地工作区')
   }
 }
-useDirectory(()=>[
-  {label:'偏好设置',rows:[
-    {label:'外观与动效',icon:Monitor,run:()=>jump('appearance')},
-    {label:'共享协作',icon:Users,run:()=>jump('shared')},
-    {label:'工作室与模板',icon:FileText,run:()=>jump('identity')},
-    {label:'Studio AI 与商品识别',disabled:store.settings.demo,run:()=>jump('model')},
-    {label:'连接与服务',icon:KeyRound,run:()=>jump('integrations')},
-    {label:'关于 Studio OS',icon:Database,run:()=>{aboutOpen.value=true}},
-    {label:'组件预览',icon:PanelsTopLeft,run:()=>router.push('/preview')},
-  ]}
-])
-</script>
 
+const query = ref('')
+const groups = [
+  {
+    label: '个人偏好',
+    items: [
+      {
+        key: 'appearance',
+        label: '外观与动效',
+        icon: Monitor,
+        words: '浅色 深色 跟随系统 主题 桌面样式 经典 轻透 动画',
+      },
+      { key: 'profile', label: '个人资料', icon: UserRound, words: '本机 申请人 部门 姓名' },
+      { key: 'shortcuts', label: '快捷键', icon: Keyboard, words: '键盘 搜索 快捷操作' },
+    ],
+  },
+  {
+    label: '工作空间',
+    items: [
+      { key: 'identity', label: '工作室信息', icon: Building2, words: '学校 名称 logo 标志' },
+      { key: 'pdf', label: '申报与 PDF', icon: FileText, words: '模板 紧凑 版式 申请表' },
+      { key: 'shared', label: '账号与协作', icon: Users, words: '共享服务器 登录 注册 同步 成员 密码 连接' },
+    ],
+  },
+  {
+    label: '服务与集成',
+    items: [
+      {
+        key: 'model',
+        label: 'Studio AI',
+        icon: Sparkles,
+        words:
+          '模型 供应商 任务分配 识别 视觉 商品 Token 额度 费用 预算 密钥 API Key DeepSeek Kimi MiniMax Gemini OpenAI 通义 智谱 Ollama',
+      },
+      { key: 'github', label: 'GitHub', icon: GitBranch, words: '连接 监测 仓库 token 服务' },
+    ],
+  },
+  {
+    label: '系统',
+    items: [
+      { key: 'data', label: '数据与高级', icon: Database, words: '演示模式 开发者 组件预览 SQLite 存储' },
+      { key: 'about', label: '关于 Studio OS', icon: Info, words: '版本 开发团队' },
+    ],
+  },
+]
+const sections = groups.flatMap((g) => g.items)
+const page = computed(
+  () =>
+    sections.find(
+      (i) => i.key === (route.params.section || (route.query.model ? 'model' : route.hash.slice(1))),
+    ) || sections[0],
+)
+const results = computed(() =>
+  sections.filter((i) => (i.label + ' ' + i.words).toLowerCase().includes(query.value.trim().toLowerCase())),
+)
+function go(key: string) {
+  query.value = ''
+  void router.push('/settings/' + key)
+}
+watch(
+  () => route.fullPath,
+  () => {
+    query.value = ''
+  },
+)
+watch([page, query], () => {
+  error.value = ''
+  document.getElementById('main')?.scrollTo(0, 0)
+})
+useDirectory(() =>
+  groups.map((g) => ({
+    label: g.label,
+    rows: g.items.map((i) => ({ ...i, active: page.value === i && !query.value, run: () => go(i.key) })),
+  })),
+)
+const shortcuts = [
+  ['切换工作模块', 'Alt + 1 – 6'],
+  ['搜索工作区', 'Ctrl + K'],
+  ['展开或收起目录', 'Ctrl + B'],
+  ['呼出 Studio AI', 'Ctrl + J'],
+  ['导入剪贴板商品', 'Ctrl + Shift + V'],
+  ['申报撤销 / 重做', 'Ctrl + Z / Ctrl + Y'],
+  ['关闭弹窗', 'Esc'],
+]
+</script>
 <template>
-  <div class="page">
+  <div class="page preferences">
     <header class="page-header">
-      <div>
-        <h1>系统设置</h1>
-        <p>管理账号与共享服务、学校与工作室信息、PDF 模板、外观与本地数据。</p>
-      </div>
-      <span class="tag accent">v{{version}}</span>
+      <h1>{{ query ? '搜索设置' : page.label }}</h1>
+      <label class="search-input"
+        ><Search /><input
+          type="search"
+          placeholder="搜索设置"
+          v-model="query"
+          @keydown.esc="query = ''"
+          @keydown.enter="results.length && go(results[0].key)"
+      /></label>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-
-            <section class="panel" id="appearance">
-          <div class="panel-head"><h2 class="row"><Monitor :size="16" />外观与动效</h2><RouterLink class="text-button" to="/preview">组件预览 <ArrowRight/></RouterLink></div>
+    <div class="panel" v-if="query">
+      <button v-for="i in results" :key="i.key" class="row settings-row" @click="go(i.key)">
+        <component :is="i.icon" :size="16" /><b class="grow">{{ i.label }}</b
+        ><ArrowRight :size="16" />
+      </button>
+      <p class="panel-body" v-if="!results.length">未找到相关设置</p>
+    </div>
+    <div v-else class="settings-column fade" :key="page.key">
+      <div id="appearance" v-if="page.key === 'appearance'">
+        <h2>界面主题</h2>
+        <div class="swatches">
+          <ThemePreview
+            v-for="[key, label] in themes"
+            :key="key"
+            :mode="key"
+            :label="label"
+            :selected="store.settings.theme === key"
+            :disabled="busy"
+            @click="apply({ theme: key })"
+          />
+        </div>
+        <h2>桌面与交互</h2>
+        <section class="panel">
           <div class="settings-row">
-            <span class="detail-label"><b>桌面样式</b><small>经典使用实色分栏，轻透为导航区加入柔和底色</small></span>
+            <span class="detail-label"
+              ><b>桌面样式</b><small>经典使用实色分栏，轻透为导航区加入柔和底色</small></span
+            >
             <div class="seg" aria-label="桌面样式">
-              <button v-for="style in (['classic','airy'] as const)" :key="style" :aria-pressed="store.settings.appearance===style" :disabled="busy" @click="apply({appearance:style})">{{ style==='classic'?'经典':'轻透' }}</button>
-            </div>
-          </div>
-          <div class="settings-row">
-            <span class="detail-label"><b>主题</b><small>应用界面与图表同步切换，支持浅色与深色</small></span>
-            <div class="seg" aria-label="主题">
-              <button v-for="[key, label] in themes" :key="key" :aria-pressed="store.settings.theme === key" :disabled="busy" @click="apply({ theme: key })">
-                {{ label }}
+              <button
+                v-for="style in ['classic', 'airy'] as const"
+                :key="style"
+                :aria-pressed="store.settings.appearance === style"
+                :disabled="busy"
+                @click="apply({ appearance: style })"
+              >
+                {{ style === 'classic' ? '经典' : '轻透' }}
               </button>
             </div>
           </div>
           <label class="settings-row">
-            <span class="detail-label"><b>界面动画</b><small>控制页面、数值过渡，并遵循系统减少动态效果设置</small></span>
+            <span class="detail-label"
+              ><b>界面动画</b><small>控制页面、数值过渡，并遵循系统减少动态效果设置</small></span
+            >
             <input
               :checked="store.settings.motion"
               :disabled="busy"
-              type="checkbox" role="switch"
+              type="checkbox"
+              role="switch"
               @change="apply({ motion: ($event.target as HTMLInputElement).checked })"
             />
           </label>
         </section>
-    <ModelSettings id="model" v-if="!store.settings.demo"/><section id="shared" class="panel">
-      <div class="panel-head">
-        <div>
-          <h2 class="row"><Users :size="16" />账号与共享协作服务</h2>
-          <small>真实多人协作需要登录共享 FastAPI 服务；未登录时采购流程仅为本机演练（非多人协作）。</small>
-        </div>
-        <span class="tag" :class="store.session ? 'good' : 'warn'">
-          {{ store.session ? '已连接共享服务' : '本机演练（非多人协作）' }}
-        </span>
       </div>
+      <form
+        class="panel dialog-body form-grid"
+        v-else-if="page.key === 'profile'"
+        @submit.prevent="apply({ applicant: applicant.trim(), department: department.trim() })"
+      >
+        <label class="field"
+          >本机申请人<input v-model="applicant" maxlength="50" placeholder="共享模式自动使用账号姓名"
+        /></label>
+        <label class="field"
+          >所属部门<input v-model="department" maxlength="60" placeholder="学院或社团"
+        /></label>
 
-      <div v-if="store.session" class="settings-row shared-account">
-        <div class="row">
-          <span class="avatar">{{ store.session.user.displayName.slice(0, 1) }}</span>
-          <span class="detail-label">
-            <b>{{ store.session.user.displayName }}（{{ store.session.user.username }}）</b>
-            <small>{{ sharedRoleLabels[store.session.user.role] ?? store.session.user.role }} · {{ store.session.baseUrl }}</small>
-          </span>
-        </div>
-        <div class="row wrap">
-          <button class="button" :disabled="syncBusy" @click="testSync"><RefreshCw />测试同步</button>
-          <button class="button" @click="logout"><LogOut />退出登录</button>
-        </div>
-      </div>
-      <div v-if="store.session" class="panel-body shared-auth-status">
-        <p class="small muted">
-          登录凭据仅保存在本次应用运行内存中，关闭应用后需重新登录；账号权限、邀请、评论、申报与通知均由共享服务校验和记录。
-        </p>
-        <p v-if="syncInfo" class="tag good sync-info">{{ syncInfo }}</p>
-        <p v-if="syncError" class="error" role="alert">{{ syncError }}</p>
-      </div>
-
-      <form v-else class="dialog-body auth-form" @submit.prevent="submitAuth">
-        <div class="auth-grid">
-          <label class="field wide">
-            共享服务地址
-            <input v-model.trim="serverUrl" placeholder="例如 http://127.0.0.1:8765 或 https://studio.example" autocomplete="url" />
-            <small>本机地址可使用 HTTP；远程部署需 HTTPS。服务端程序位于仓库 server/ 目录。</small>
-          </label>
-        </div>
-        <div class="seg" aria-label="登录或注册">
-          <button type="button" :aria-pressed="authMode === 'login'" @click="authMode = 'login'"><LogIn :size="14" />登录</button>
-          <button type="button" :aria-pressed="authMode === 'register'" @click="authMode = 'register'"><UserPlus :size="14" />注册账号</button>
-        </div>
-        <div class="auth-grid">
-          <label class="field">
-            账号名
-            <input v-model.trim="username" maxlength="40" autocomplete="username" placeholder="字母、数字、下划线" required />
-          </label>
-          <label v-if="authMode === 'register'" class="field">
-            显示名称
-            <input v-model.trim="displayName" maxlength="40" autocomplete="name" placeholder="真实姓名或昵称" required />
-          </label>
-          <label class="field">
-            密码
-            <input
-              v-model="password"
-              type="password"
-              maxlength="128"
-              :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'"
-              placeholder="至少 8 位"
-              required
-            />
-          </label>
-          <label v-if="authMode === 'register'" class="field">
-            角色
-            <select v-model="role">
-              <option value="member">普通成员（可发起话题、邀请协作者、验收）</option>
-              <option value="teacher">老师（旧版记录）</option>
-            </select>
-          </label>
-        </div>
-        <p v-if="authError" class="error" role="alert">{{ authError }}</p>
-        <div class="row wrap">
-          <button class="button primary" :disabled="authBusy">
-            <Cloud />
-            {{ authBusy ? '正在连接…' : authMode === 'login' ? '登录共享服务' : '注册并登录' }}
-          </button>
-          <button type="button" class="text-button" @click="showGuide = true">
-            <FileText />如何部署共享服务
-          </button>
-          <span class="small muted grow">
-            密码不会保存；登录后所有协作与申报操作都经过服务端权限校验。
-          </span>
+        <div class="row wide">
+          <button class="button primary" :disabled="busy">保存资料</button
+          ><small>仅用于本机申报，共享模式使用账号姓名。</small>
         </div>
       </form>
-    </section>
-
-    <div class="settings-columns">
-      <div class="settings-column">
-        <section id="identity" class="panel">
-          <div class="panel-head">
-            <div>
-              <h2 class="row"><FileText :size="16" />学校、工作室与 PDF 模板</h2>
-              <small>用于采购申请正式 PDF 的页眉、Logo、标题落款与版式。</small>
+      <section class="panel" v-else-if="page.key === 'shortcuts'">
+        <div v-for="[title, key] in shortcuts" :key="title" class="settings-row">
+          <span>{{ title }}</span><kbd>{{ key }}</kbd>
+        </div>
+      </section>
+      <section id="identity" v-else-if="page.key === 'identity'" class="panel">
+        <form class="dialog-body form-grid" @submit.prevent="saveIdentity">
+          <label class="field">
+            学校名称
+            <input v-model="school" maxlength="80" placeholder="例如：XX 大学 XX 学院" />
+          </label>
+          <label class="field">
+            工作室名称
+            <input v-model="studio" maxlength="80" required placeholder="例如：创客工作室" />
+          </label>
+          <div class="field wide">
+            <span class="field-label">Logo</span>
+            <div class="logo-row">
+              <div class="logo-preview">
+                <img v-if="store.settings.logo" :src="store.settings.logo" alt="当前 Logo 预览" />
+                <ImageUp v-else :size="20" />
+              </div>
+              <div class="detail-label grow">
+                <b>{{ store.settings.logo ? '已配置 Logo' : '尚未配置 Logo' }}</b>
+                <small>支持 PNG / JPG / SVG，自动压缩；显示在 PDF 页眉左侧。未配置时使用文字标识。</small>
+              </div>
+              <input
+                ref="fileInput"
+                type="file"
+                accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                hidden
+                @change="
+                  ($event.target as HTMLInputElement).files?.[0] &&
+                  readLogo(($event.target as HTMLInputElement).files![0])
+                "
+              />
+              <button type="button" class="button" :disabled="logoBusy || busy" @click="pickLogo">
+                <ImageUp />{{ logoBusy ? '处理中…' : store.settings.logo ? '更换 Logo' : '上传 Logo' }}
+              </button>
+              <button
+                v-if="store.settings.logo"
+                type="button"
+                class="button danger"
+                :disabled="busy"
+                @click="removeLogo"
+              >
+                <Trash2 />移除
+              </button>
             </div>
+            <p v-if="logoError" class="error" role="alert">{{ logoError }}</p>
           </div>
-          <form class="dialog-body form-grid" @submit.prevent="saveIdentity">
+          <div class="wide row">
+            <button class="button primary" :disabled="busy">保存学校与工作室信息</button>
+            <span class="small muted">修改后新导出的 PDF 立即生效；已归档文件不会被改写。</span>
+          </div>
+        </form>
+      </section>
+      <section class="panel dialog-body" v-else-if="page.key === 'pdf'">
+        <div class="field wide">
+          <span class="field-label">PDF 模板</span>
+          <div class="template-options">
+            <button
+              v-for="item in templates"
+              :key="item.key"
+              type="button"
+              class="template-option"
+              :class="{ active: store.settings.pdfTemplate === item.key }"
+              :aria-pressed="store.settings.pdfTemplate === item.key"
+              :disabled="busy"
+              @click="apply({ pdfTemplate: item.key }, 'PDF 模板已切换')"
+            >
+              <b>{{ item.label }}</b>
+              <small>{{ item.detail }}</small>
+            </button>
+          </div>
+        </div>
+
+        <small>仅影响新导出的申请表。页眉与落款可在工作室信息和个人资料中设置。</small>
+      </section>
+      <section v-else-if="page.key === 'shared'" id="shared" class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="row"><Users :size="16" />共享服务登录</h2>
+            <small>登录后可邀请同学共同编辑申报。</small>
+          </div>
+          <span class="tag" :class="store.session ? 'good' : 'warn'">
+            {{ store.session ? '已连接共享服务' : '本机模式' }}
+          </span>
+        </div>
+
+        <div v-if="store.session" class="settings-row shared-account">
+          <div class="row">
+            <span class="avatar">{{ store.session.user.displayName.slice(0, 1) }}</span>
+            <span class="detail-label">
+              <b>{{ store.session.user.displayName }}（{{ store.session.user.username }}）</b>
+              <small
+                >{{ sharedRoleLabels[store.session.user.role] ?? store.session.user.role }} ·
+                {{ store.session.baseUrl }}</small
+              >
+            </span>
+          </div>
+          <div class="row wrap">
+            <button class="button" :disabled="syncBusy" @click="testSync"><RefreshCw />测试同步</button>
+            <button class="button" @click="logout"><LogOut />退出登录</button>
+          </div>
+        </div>
+        <div v-if="store.session" class="panel-body shared-auth-status">
+          <p class="small muted">
+            登录凭据仅保存在本次应用运行内存中，关闭应用后需重新登录；账号权限、邀请、评论、申报与通知均由共享服务校验和记录。
+          </p>
+          <p v-if="syncInfo" class="tag good sync-info">{{ syncInfo }}</p>
+          <p v-if="syncError" class="error" role="alert">{{ syncError }}</p>
+        </div>
+
+        <form v-else class="dialog-body auth-form" @submit.prevent="submitAuth">
+          <div class="auth-grid">
+            <label class="field wide">
+              共享服务地址
+              <input
+                v-model.trim="serverUrl"
+                placeholder="例如 http://127.0.0.1:8765 或 https://studio.example"
+                autocomplete="url"
+              />
+              <small>本机地址可使用 HTTP；远程部署需 HTTPS。服务端程序位于仓库 server/ 目录。</small>
+            </label>
+          </div>
+          <div class="seg" aria-label="登录或注册">
+            <button type="button" :aria-pressed="authMode === 'login'" @click="authMode = 'login'">
+              <LogIn :size="14" />登录
+            </button>
+            <button type="button" :aria-pressed="authMode === 'register'" @click="authMode = 'register'">
+              <UserPlus :size="14" />注册账号
+            </button>
+          </div>
+          <div class="auth-grid">
             <label class="field">
-              学校名称
-              <input v-model="school" maxlength="80" placeholder="例如：XX 大学 XX 学院" />
+              账号名
+              <input
+                v-model.trim="username"
+                maxlength="40"
+                autocomplete="username"
+                placeholder="字母、数字、下划线"
+                required
+              />
+            </label>
+            <label v-if="authMode === 'register'" class="field">
+              显示名称
+              <input
+                v-model.trim="displayName"
+                maxlength="40"
+                autocomplete="name"
+                placeholder="真实姓名或昵称"
+                required
+              />
             </label>
             <label class="field">
-              工作室名称
-              <input v-model="studio" maxlength="80" required placeholder="例如：创客工作室" />
+              密码
+              <input
+                v-model="password"
+                type="password"
+                maxlength="128"
+                :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'"
+                placeholder="至少 8 位"
+                required
+              />
             </label>
-<label class="field">本机申请人<input v-model="applicant" maxlength="50" placeholder="共享模式自动使用账号姓名" /></label>
-<label class="field">所属部门<input v-model="department" maxlength="60" placeholder="学院或社团"/></label>
-            <div class="field wide">
-              <span class="field-label">Logo</span>
-              <div class="logo-row">
-                <div class="logo-preview">
-                  <img v-if="store.settings.logo" :src="store.settings.logo" alt="当前 Logo 预览" />
-                  <ImageUp v-else :size="20" />
-                </div>
-                <div class="detail-label grow">
-                  <b>{{ store.settings.logo ? '已配置 Logo' : '尚未配置 Logo' }}</b>
-                  <small>支持 PNG / JPG / SVG，自动压缩；显示在 PDF 页眉左侧。未配置时使用文字标识。</small>
-                </div>
-                <input
-                  ref="fileInput"
-                  type="file"
-                  accept="image/png,image/jpeg,image/svg+xml,image/webp"
-                  hidden
-                  @change="($event.target as HTMLInputElement).files?.[0] && readLogo(($event.target as HTMLInputElement).files![0])"
-                />
-                <button type="button" class="button" :disabled="logoBusy || busy" @click="pickLogo">
-                  <ImageUp />{{ logoBusy ? '处理中…' : store.settings.logo ? '更换 Logo' : '上传 Logo' }}
-                </button>
-                <button v-if="store.settings.logo" type="button" class="button danger" :disabled="busy" @click="removeLogo">
-                  <Trash2 />移除
-                </button>
-              </div>
-              <p v-if="logoError" class="error" role="alert">{{ logoError }}</p>
-            </div>
-            <div class="field wide">
-              <span class="field-label">PDF 模板</span>
-              <div class="template-options">
-                <button
-                  v-for="item in templates"
-                  :key="item.key"
-                  type="button"
-                  class="template-option"
-                  :class="{ active: store.settings.pdfTemplate === item.key }"
-                  :aria-pressed="store.settings.pdfTemplate === item.key"
-                  :disabled="busy"
-                  @click="apply({ pdfTemplate: item.key }, 'PDF 模板已切换')"
-                >
-                  <b>{{ item.label }}</b>
-                  <small>{{ item.detail }}</small>
-                </button>
-              </div>
-            </div>
-            <div class="wide row">
-              <button class="button primary" :disabled="busy">保存学校与工作室信息</button>
-              <span class="small muted">修改后新导出的 PDF 立即生效；已归档文件不会被改写。</span>
-            </div>
-          </form>
-        </section>
-
-
-      </div>
-
-      <div class="settings-column">
-        <section id="integrations" class="panel">
-          <div class="panel-head"><h2 class="row"><KeyRound :size="16" />连接与服务</h2></div>
-          <RouterLink :to="{ name: 'github' }" class="settings-row">
-            <span class="detail-label"><b>GitHub 连接</b><small>Token 保存在 Windows 凭据管理器，不写入数据库或日志</small></span>
-            <ArrowRight :size="15" />
-          </RouterLink>
-          <div class="settings-row">
-            <span class="detail-label"><b>共享服务端</b><small>FastAPI + SQLite，提供账号认证、权限验证、话题状态机、通知与审计历史</small></span>
-            <span class="tag">{{ store.session ? '已连接' : '未登录' }}</span>
+            <label v-if="authMode === 'register'" class="field">
+              角色
+              <select v-model="role">
+                <option value="member">普通成员（可发起话题、邀请协作者、验收）</option>
+                <option value="teacher">老师（旧版记录）</option>
+              </select>
+            </label>
           </div>
+          <p v-if="authError" class="error" role="alert">{{ authError }}</p>
+          <div class="row wrap">
+            <button class="button primary" :disabled="authBusy">
+              <Cloud />
+              {{ authBusy ? '正在连接…' : authMode === 'login' ? '登录共享服务' : '注册并登录' }}
+            </button>
+            <button type="button" class="text-button" @click="showGuide = true">
+              <FileText />如何部署共享服务
+            </button>
+            <span class="small muted grow">
+              密码不会保存；登录后所有协作与申报操作都经过服务端权限校验。
+            </span>
+          </div>
+        </form>
+      </section>
+
+      <template v-else-if="page.key === 'model'">
+        <ModelSettings v-if="!store.settings.demo" />
+        <p v-else>请先退出演示模式，再管理模型。</p>
+      </template>
+      <section class="panel" v-else-if="page.key === 'github'">
+        <RouterLink :to="{ name: 'github' }" class="settings-row">
+          <span class="detail-label"
+            ><b>GitHub 连接</b><small>Token 保存在 Windows 凭据管理器，不写入数据库或日志</small></span
+          >
+          <ArrowRight :size="15" />
+        </RouterLink>
+
+        <div
+          class="settings-row"
+          v-for="c in store.connections.filter((c) => c.kind === 'github')"
+          :key="c.id"
+        >
+          <b>{{ c.name }}</b><RouterLink class="text-button" to="/github">前往开发中心</RouterLink>
+        </div>
+      </section>
+      <template v-else-if="page.key === 'data'">
+        <section class="panel">
           <label class="settings-row">
-            <span class="detail-label"><b>演示模式</b><small>使用示例资产与示例话题预览界面；不写入真实数据，不代表多人协作</small></span>
+            <span class="detail-label"
+              ><b>演示模式</b
+              ><small>使用示例资产与示例话题预览界面；不写入真实数据，不代表多人协作</small></span
+            >
             <input
               :checked="store.settings.demo"
               :disabled="busy"
-              type="checkbox" role="switch"
+              type="checkbox"
+              role="switch"
               @change="toggleDemo(($event.target as HTMLInputElement).checked)"
             />
           </label>
-        </section>
-
-        <section class="panel">
-          <div class="panel-head"><h2 class="row"><Database :size="16" />数据与版本</h2></div>
           <div class="settings-row">
-            <span class="detail-label"><b>本机数据</b><small>SQLite 保存在应用数据目录，与安装目录分离；升级保留既有资产与记录</small></span>
+            <span class="detail-label"
+              ><b>本机数据</b
+              ><small>SQLite 保存在应用数据目录，与安装目录分离；升级保留既有资产与记录</small></span
+            >
             <span class="tag">SQLite · 迁移 v3</span>
           </div>
           <div class="settings-row">
-            <span class="detail-label"><b>本机模式说明</b><small>未登录共享服务时，采购话题仅保存在本机，角色切换只用于演练</small></span>
-            <span class="tag warn">非多人协作</span>
+            <span class="detail-label"
+              ><b>本机模式说明</b
+              ><small>未登录共享服务时，采购话题仅保存在本机，角色切换只用于演练</small></span
+            >
+            <span class="tag">{{ store.session ? '已登录' : '非多人协作' }}</span>
           </div>
           <div class="settings-row">
-            <span class="detail-label"><b>共享服务数据</b><small>账号、话题、申报历史、评论与通知保存在服务端 SQLite，客户端按权限访问</small></span>
+            <span class="detail-label"
+              ><b>共享服务数据</b
+              ><small>账号、话题、申报历史、评论与通知保存在服务端 SQLite，客户端按权限访问</small></span
+            >
             <span class="tag">FastAPI</span>
           </div>
-          <div class="settings-row">
-            <span class="detail-label"><b>关于 Studio OS</b><small>版本与开发团队</small></span>
-            <button class="button" @click="aboutOpen = true">查看关于 <ArrowRight :size="15" /></button>
-          </div>
         </section>
-      </div>
+        <details class="panel">
+          <summary class="panel-body">开发者工具</summary>
+          <RouterLink class="settings-row" to="/preview"
+            ><span class="row"><PanelsTopLeft :size="16" />组件预览</span><ArrowRight :size="16"
+          /></RouterLink>
+        </details>
+      </template>
+      <AboutStudio v-else />
     </div>
-
-    <AboutStudio v-if="aboutOpen" @close="aboutOpen = false" />
-
     <Dialog v-if="showGuide" title="部署共享协作服务" wide @close="showGuide = false">
       <div class="dialog-body guide-body">
-        <p>共享服务位于仓库 <code>server/</code> 目录，使用 FastAPI 与 SQLite，提供真实的账号认证、角色权限验证、话题状态机、通知与同步接口。</p>
+        <p>
+          共享服务位于仓库 <code>server/</code> 目录，使用 FastAPI 与
+          SQLite，提供真实的账号认证、角色权限验证、话题状态机、通知与同步接口。
+        </p>
         <pre><code>cd server
 python -m venv .venv
 . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8765</code></pre>
         <p class="small muted">
-          首次启动会自动创建 SQLite 数据库。生产部署请置于 HTTPS 反向代理之后，并配置强口令；界面只保存服务地址，登录 Token 仅驻留内存。
+          首次启动会自动创建 SQLite 数据库。生产部署请置于 HTTPS
+          反向代理之后，并配置强口令；界面只保存服务地址，登录 Token 仅驻留内存。
         </p>
-        <p class="small muted">
-          登录后创建话题，可邀请一名同学共同选材。确认后导出 PDF，交给老师。
-        </p>
+        <p class="small muted">登录后创建话题，可邀请一名同学共同选材。确认后导出 PDF，交给老师。</p>
       </div>
       <footer class="dialog-actions">
         <button class="button primary" @click="showGuide = false">知道了</button>
@@ -518,3 +686,65 @@ uvicorn app.main:app --host 0.0.0.0 --port 8765</code></pre>
     </Dialog>
   </div>
 </template>
+
+<style scoped>
+.preferences {
+  max-width: 944px;
+  gap: 28px;
+  padding-block: 12px 32px;
+}
+.preferences .settings-row {
+  padding: 16px 20px;
+}
+.preferences button.settings-row {
+  background: none;
+  color: inherit;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+  text-align: left;
+}
+.preferences button.settings-row:hover {
+  background: var(--subtle);
+}
+.preferences .search-input {
+  width: min(225px, 44%);
+}
+.search-input:focus-within {
+  outline: 2px solid var(--accent);
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 12px -2px 32px;
+}
+#appearance .panel {
+  margin-top: 12px;
+}
+.fade {
+  animation: surface-in var(--sheet) var(--ease);
+}
+#shared {
+  max-width: 720px;
+}
+summary {
+  cursor: pointer;
+}
+.preferences .dialog-body {
+  padding: 20px;
+  gap: 18px;
+}
+@media (max-width: 920px) {
+  .preferences {
+    gap: 20px;
+    padding-top: 0;
+  }
+  .swatches {
+    gap: 10px;
+  }
+  .preferences .settings-row {
+    padding: 12px;
+  }
+}
+</style>

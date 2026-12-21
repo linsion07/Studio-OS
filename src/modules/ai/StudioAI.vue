@@ -18,7 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-vue-next'
-import { invoke } from '@tauri-apps/api/core'
+import { useModels, label, tasks } from './models'
 import { useRouter } from 'vue-router'
 import { useWorkspace } from '../../store'
 import { assetStatusLabels, quantityText } from '../../types'
@@ -32,7 +32,9 @@ const store = useWorkspace(),
   ai = useAssistant(),
   monitor = useMonitor(),
   router = useRouter()
-const model = ref(''),
+const models = useModels(),
+  model = computed(() => ai.model),
+  backup = computed(() => models.choose('backup')),
   search = ref(''),
   stock = ref(false),
   history = ref(false),
@@ -96,13 +98,15 @@ watch(() => ai.active?.id, scroll)
 onMounted(async () => {
   void scroll()
   if (store.settings.demo) return
-  try {
-    const c = await invoke<{ base: string; model: string }>('model_profile')
-    if (c.model) model.value = c.model + ' · ' + new URL(c.base).host
-  } catch {
-    ai.error = '模型配置读取失败'
-  }
+  await models.start()
 })
+function purchase() {
+  ai.assign('purchase')
+  addContext(
+    '请根据以下材料和目的拟写采购背景、必要性与选材理由。不要虚构价格、规格或审批意见，缺失信息请列出。\n',
+  )
+  document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+}
 function addContext(text: string) {
   ai.input += (ai.input ? '\n' : '') + text
   stock.value = false
@@ -113,6 +117,7 @@ function github() {
     void router.push('/github')
     return
   }
+  ai.assign('github')
   addContext('请根据以下近期仓库快照整理简报，说明覆盖范围。\n' + brief(monitor.tracks))
 }
 function paste(e: ClipboardEvent) {
@@ -227,13 +232,24 @@ function key(e: KeyboardEvent) {
       </div>
       <div v-else class="feed" ref="feed" role="log" aria-label="对话">
         <article v-for="(m, i) in ai.active.messages" :key="i" :class="m.role">
-          <b v-if="m.role === 'assistant'" class="row"><Sparkles :size="16" />Studio AI</b>
+          <b v-if="m.role === 'assistant'" class="row"
+            ><Sparkles :size="16" />Studio AI <small class="ellip">{{ m.model }}</small></b
+          >
           <p>{{ m.content || (ai.busy ? '正在生成…' : '未收到回答') }}</p>
           <small v-if="m.incomplete && !ai.busy">回答未完成</small>
         </article>
       </div>
       <footer>
-        <p class="error" v-if="ai.error" role="alert">{{ ai.error }}</p>
+        <div class="row wrap error" v-if="ai.error || models.error" role="alert">
+          {{ ai.error || models.error }}
+          <button
+            v-if="backup && backup.slot !== model?.slot && !ai.busy"
+            class="text-button"
+            @click="ai.override = backup.slot"
+          >
+            切换到备用 · {{ label(backup) }}
+          </button>
+        </div>
         <div class="composer">
           <textarea
             v-model="ai.input"
@@ -254,13 +270,28 @@ function key(e: KeyboardEvent) {
             <button class="icon-button" title="附加库存" aria-label="附加库存" @click="showStock">
               <ClipboardList />
             </button>
-            <RouterLink
-              class="small grow ellip"
-              :title="model || '配置模型'"
-              to="/settings?model=1"
-              @click="ai.drawer = false"
-              >{{ model || '配置模型' }}</RouterLink
+            <button class="text-button" v-if="!compact && !ai.active" @click="purchase" :disabled="ai.busy">
+              采购文案
+            </button>
+            <select
+              v-if="models.profiles.length"
+              aria-label="对话模型"
+              class="picker grow"
+              :disabled="ai.busy"
+              :value="ai.override ?? ''"
+              @change="
+                ai.override =
+                  ($event.target as HTMLSelectElement).value === ''
+                    ? undefined
+                    : Number(($event.target as HTMLSelectElement).value)
+              "
             >
+              <option value="">{{ tasks[ai.task] }} · {{ models.choose(ai.task)?.model }}</option>
+              <option v-for="p in models.profiles" :key="p.slot" :value="p.slot">{{ label(p) }}</option>
+            </select>
+            <RouterLink class="small ellip" to="/settings/model" @click="ai.drawer = false">{{
+              model ? '模型设置' : '配置模型'
+            }}</RouterLink>
             <button class="button primary" v-if="ai.busy" @click="ai.stop"><Square />停止</button>
             <button
               v-else
@@ -273,12 +304,23 @@ function key(e: KeyboardEvent) {
             </button>
           </div>
         </div>
-        <small>发送时将本次输入和最近 10 条消息交给所选模型。对话保存在本机，请勿发送隐私信息。</small>
+        <small
+          ><template v-if="model">{{ model.name }} · {{ model.base }} · </template>发送时附带最近 10
+          条消息。请勿发送隐私信息。</small
+        >
       </footer>
     </template>
   </section>
 </template>
 <style scoped>
+.picker {
+  min-width: 100px;
+  width: 135px;
+  max-width: 100%;
+}
+footer small {
+  overflow-wrap: anywhere;
+}
 .studio-chat {
   display: flex;
   flex-direction: column;
