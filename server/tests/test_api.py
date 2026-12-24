@@ -174,7 +174,8 @@ def test_auth_register_login_me_and_password_storage(client):
         "/api/users", params={"role": "member", "query": "student"}, headers=auth(token)
     ).json()
     assert [u["username"] for u in members] == ["student_1"]
-    assert client.get("/health").json()["ok"] is True
+    health = client.get("/health").json()
+    assert health["ok"] is True and health["collegeQuotes"] is True
 
 
 def test_create_permissions_validation_and_idempotency(client):
@@ -991,3 +992,20 @@ def test_paper_handoff(client):
     act("save",b,content=content(materials=[material(purchaseChannel="官网")]))
     old = client.get(f"/api/topics/{tid}/export-context?revision={rev}",headers=auth(a)).json()
     assert old["locked"]["content"]["materials"][0]["brand"] == "示例"
+
+
+def test_college_quotes_without_purpose(client):
+    _, token = register(client, "college")
+    tid = "t-" + uuid.uuid4().hex
+    quotes = [dict(method="商城", priceCents=n, manufacturer="示例", address="", note="")
+              for n in [100, 300, 200]]
+    school = dict(teacher="示例老师", major="电子工程", course="电路", lab="A203", selected=1, quotes=quotes)
+    item = material(purchaseChannel="商城", priceCents=300, school=school)
+    plan = content(purpose="", materials=[item])
+    p = mutate(client, token, tid, 0, dict(type="create", content=plan)).json()["proposal"]
+    assert p["content"]["materials"][0]["school"] == school
+    item["priceCents"] = 100
+    mutate(client, token, tid, 1, dict(type="save", content=plan), 400)
+    mutate(client, token, tid, 1, dict(type="confirm"))
+    result = mutate(client, token, tid, 2, dict(type="issue")).json()["proposal"]
+    assert result["submittedRevision"] == p["revision"]

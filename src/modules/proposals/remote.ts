@@ -22,6 +22,7 @@ function operationId() {
 export function remoteProposals(session: SharedSession): ProposalRepository {
   const call = <T>(path: string, options: { method?: string; body?: unknown } = {}) =>
     sharedRequest<T>(session.baseUrl, path, { token: session.token, ...options })
+  let collegeReady = false
   const topic = (id: string) => '/api/topics/' + encodeURIComponent(id)
   return {
     list: (query, filter, page, size = 15) => {
@@ -39,11 +40,21 @@ export function remoteProposals(session: SharedSession): ProposalRepository {
       call<Content>(
         topic(id) + '/snapshot?revision=' + revision + '&submitted=' + (submitted ? '1' : '0'),
       ).then(normalizeContent),
-    change: (id, version, _role, change: Change) =>
-      call<Detail>(topic(id) + '/changes', {
+    change: async (id, version, _role, change: Change) => {
+      if (
+        !collegeReady &&
+        (change.type === 'create' || change.type === 'save') &&
+        change.content.materials.some((item) => item.school)
+      ) {
+        const info = await call<{ collegeQuotes?: boolean }>('/health')
+        if (!info.collegeQuotes) throw new Error('请先将共享服务升级至 v0.10.0，避免丢失课程与报价。')
+        collegeReady = true
+      }
+      return call<Detail>(topic(id) + '/changes', {
         method: 'POST',
         body: { version, operationId: operationId(), change },
-      }).then(normalizeDetail),
+      }).then(normalizeDetail)
+    },
     exportContext: (id, draft, revision) =>
       call<ExportContext>(
         topic(id) +

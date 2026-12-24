@@ -44,6 +44,8 @@ export interface Settings {
   studio: string
   school: string
   logo: string
+  courseTemplates?: import('./modules/proposals/api').Course[]
+  purchaseForm?: import('./modules/proposals/college').SchoolFields
   pdfTemplate: 'official' | 'compact'
   appearance: 'classic' | 'airy'
   theme: 'light' | 'dark' | 'system'

@@ -64,6 +64,34 @@ def _field_int(source: dict, key: str, default: int = 0) -> int:
     return value
 
 
+def school_row(item: dict) -> dict:
+    row = item.get("school")
+    if row is None:
+        return {}
+    if not isinstance(row, dict) or not isinstance(row.get("quotes"), list) or len(row["quotes"]) != 3:
+        raise DomainError("请核对报价")
+    result = {}
+    for key, limit in (("lab", 48), ("teacher", 48), ("course", 80), ("major", 80)):
+        result[key] = _field_str(row, key)
+        text(result[key], limit)
+    result["quotes"] = []
+    for quote in row["quotes"]:
+        if not isinstance(quote, dict):
+            raise DomainError("报价格式无效")
+        entry = {"priceCents": _field_int(quote, "priceCents")}
+        if not 0 <= entry["priceCents"] <= 100_000_000:
+            raise DomainError("请核对单价")
+        for key, limit in (("method", 20), ("manufacturer", 120), ("address", 1500), ("note", 300)):
+            entry[key] = _field_str(quote, key)
+            text(entry[key], limit)
+        result["quotes"].append(entry)
+    selected = _field_int(row, "selected")
+    if not 0 <= selected < 3 or result["quotes"][selected]["priceCents"] != item.get("priceCents"):
+        raise DomainError("请核对意向报价")
+    result["selected"] = selected
+    return {"school": result}
+
+
 def normalize_content(raw: object) -> dict:
     if not isinstance(raw, dict):
         raise DomainError("内容格式无效")
@@ -90,6 +118,7 @@ def normalize_content(raw: object) -> dict:
             raise DomainError("内容格式无效")
         materials.append(
             {
+                **school_row(item),
                 "id": _field_str(item, "id"),
                 "name": _field_str(item, "name"),
                 "brand": _field_str(item,"brand"), "reason": _field_str(item,"reason"),
@@ -608,7 +637,7 @@ def advance(proposal: dict, role: str, change: object, now: int) -> dict:
             raise DomainError(denied, 403)
         if not editable(proposal):
             raise DomainError(denied)
-        if proposal["content"]["purpose"].strip() == "":
+        if proposal["teacher"] and not proposal["content"]["purpose"].strip() and not any(m.get("school") for m in proposal["content"]["materials"]):
             raise DomainError("请先填写采购用途和目的")
         partner = proposal.get("partner")
         if partner and partner.get("status") == "pending":
@@ -755,8 +784,9 @@ def check_plan(content):
         key=tuple(m.get(k,"").strip() for k in ("name","brand","specification","model"))
         if not key[0] or not m["unit"].strip() or not subtotal(m) or not any(key[2:]) or not (m["purchaseChannel"].strip() or m["url"]):
             raise DomainError("请补齐材料信息")
+        key += tuple(m.get("school", {}).get(k, "") for k in ("teacher", "course", "lab"))
         if key in seen:
             raise DomainError("请合并重复商品")
         seen.add(key)
-    if not seen or not content["purpose"].strip():
-        raise DomainError("请填写用途并选择材料")
+    if not seen:
+        raise DomainError("请选择物料")

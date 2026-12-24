@@ -28,7 +28,7 @@ from fastapi.responses import JSONResponse
 from . import domain
 from .domain import DomainError
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.10.0"
 TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000
 PBKDF2_ITERATIONS = 210_000
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,40}$")
@@ -525,7 +525,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict:
-        return {"ok": True, "service": "studio-os-shared", "version": APP_VERSION}
+        return {"ok": True, "service": "studio-os-shared", "version": APP_VERSION, "collegeQuotes": True}
 
     @app.post("/api/auth/register", status_code=201)
     def register(body: dict = Body(...)) -> dict:

@@ -43,7 +43,30 @@ pub struct Invite {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Quote {
+    pub price_cents: u64,
+    pub method: String,
+    pub manufacturer: String,
+    pub address: String,
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchoolRow {
+    pub lab: String,
+    pub course: String,
+    pub teacher: String,
+    pub major: String,
+    pub selected: usize,
+    pub quotes: Vec<Quote>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Material {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub school: Option<SchoolRow>,
     #[serde(default)]
     pub brand: String,
     #[serde(default)]
@@ -72,6 +95,27 @@ impl Material {
     }
 
     fn validate(&self) -> Result<(), &'static str> {
+        if let Some(row) = &self.school {
+            text(&row.lab, 48, false)?;
+            text(&row.course, 80, false)?;
+            text(&row.teacher, 48, false)?;
+            text(&row.major, 80, false)?;
+            if row.quotes.len() != 3
+                || row.selected >= 3
+                || row.quotes[row.selected].price_cents != self.price_cents
+            {
+                return Err("请核对意向报价");
+            }
+            for q in &row.quotes {
+                text(&q.method, 20, false)?;
+                text(&q.address, 1500, false)?;
+                text(&q.manufacturer, 120, false)?;
+                text(&q.note, 300, false)?;
+                if q.price_cents > 100_000_000 {
+                    return Err("请核对单价");
+                }
+            }
+        }
         text(&self.id, 60, false)?;
         text(&self.brand, 80, false)?;
         text(&self.reason, 500, false)?;
@@ -234,12 +278,13 @@ impl Content {
                 m.brand.trim(),
                 m.specification.trim(),
                 m.model.trim(),
+                m.school.as_ref().map(|r| (&r.teacher, &r.course, &r.lab)),
             )) {
                 return Err("请合并重复商品");
             }
         }
-        if seen.is_empty() || self.purpose.trim().is_empty() {
-            return Err("请填写用途并选择材料");
+        if seen.is_empty() {
+            return Err("请选择物料");
         }
         Ok(())
     }
@@ -721,7 +766,10 @@ impl Proposal {
                 if self.teacher.is_empty() {
                     self.content.check_plan()?;
                 }
-                if self.content.purpose.trim().is_empty() {
+                if !self.teacher.is_empty()
+                    && self.content.purpose.trim().is_empty()
+                    && self.content.materials.iter().all(|m| m.school.is_none())
+                {
                     return Err("请先填写采购用途和目的");
                 }
                 if self
@@ -1030,6 +1078,7 @@ mod tests {
     fn money_rounds_to_cents_and_excludes_alternatives() {
         let mut c = content();
         c.materials.push(Material {
+            school: None,
             brand: String::new(),
             reason: String::new(),
             id: "a".into(),
@@ -1079,6 +1128,7 @@ mod tests {
     fn acceptance_requires_every_adopted_material() {
         let mut c = content();
         c.materials.push(Material {
+            school: None,
             brand: String::new(),
             reason: String::new(),
             id: "a".into(),

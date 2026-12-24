@@ -880,6 +880,7 @@ pub async fn proposal_save_export(
     let (label, magic): (&str, &[u8]) = match format.as_str() {
         "docx" => ("Word 文件", b"PK\x03\x04"),
         "pdf" => ("PDF 文件", b"%PDF-"),
+        "xlsx" => ("Excel 工作簿", b"PK\x03\x04"),
         _ => return Err("不支持的导出格式".into()),
     };
     if !bytes.starts_with(magic) || bytes.len() > 24_000_000 {
@@ -1096,6 +1097,7 @@ mod tests {
         let mut conn = setup();
         let mut c = content();
         c.materials.push(model::Material {
+            school: None,
             brand: String::new(),
             reason: String::new(),
             id: "m0".into(),
@@ -1112,6 +1114,7 @@ mod tests {
             alternative: false,
         });
         c.materials.push(model::Material {
+            school: None,
             brand: String::new(),
             reason: String::new(),
             id: "m1".into(),

@@ -1,3 +1,4 @@
+import { rowFor } from '../proposals/school'
 import { normalizeAsset, type Asset } from '../../types'
 import { money, subtotal, type Material } from '../proposals/api'
 
@@ -7,6 +8,7 @@ export type Product = Material & {
   category?: string
   hint?: string
   suggested?: number
+  manufacturer?: string
 }
 export const sensitive = (s: string) =>
   /(?:1[3-9]\d{9}\b|[\w.-]+@[\w.-]+\.\w+|sk-[\w-]{10,}|gh[pousr]_|github_pat_|收货人|收货地址|订单编号|我的账号|登录密码|身份证|Authorization:|Cookie:)/i.test(
@@ -70,10 +72,14 @@ export function toAsset(row: Product, location: string) {
   })
 }
 export function material(row: Product): Material {
-  const { pack, piece, category, hint, suggested, ...m } = row
+  const { pack, piece, category, hint, suggested, manufacturer, ...m } = row
   if (Number(pack) > 1 && piece) {
     const spec = pack + piece + '/' + m.unit
     if (!m.specification.includes(spec)) m.specification = [m.specification, spec].filter(Boolean).join(' · ')
+  }
+  if (manufacturer) {
+    m.school=rowFor(m)
+    m.school.quotes[0].manufacturer=manufacturer
   }
   return m
 }

@@ -22,6 +22,18 @@ import PlanSummary from './ai/PlanSummary.vue'
 import {blank} from './proposals/plan'
 import NumberTicker from '../ui/NumberTicker.vue'
 
+import CollegeRows from './proposals/CollegeRows.vue'
+import { newMaterial, rowFor, syncRow } from './proposals/school'
+
+const sampleItem = newMaterial({ course: '电子技术实验', lab: '示例实验室', teacher: '示例老师' })
+Object.assign(sampleItem, { name: '开发板', unit: '块', specification: 'ESP32', quantityMilli: 2000 })
+const sampleRow = rowFor(sampleItem)
+sampleRow.quotes.forEach((quote, i) => {
+  quote.method = ['商城', '官网', '线下'][i]
+  quote.priceCents = [2400, 2600, 2800][i]
+})
+syncRow(sampleItem, sampleRow)
+const quoteItems = ref([sampleItem])
 const selected = ref(false)
 const example={id:'preview',title:'桥梁结构模型材料',intent:'purchase' as const,purpose:'制作桥梁桁架',background:'',necessity:'',selectionRationale:'',rows:[{...blank(),name:'椴木板',specification:'300 × 200 × 3 mm',quantityMilli:2000,unit:'张',priceCents:1200,alternative:false}]}
 const dialog = ref(false)
@@ -164,6 +176,10 @@ useDirectory(() => [
       <CommandMenu ref="menu" :items="actions" />
     </section>
     <section><h2>对话清单预览</h2><PlanSummary :sheet="example" preview/></section>
+    <section>
+      <h2>申购报价 · 切换意向单价</h2>
+      <CollegeRows :items="quoteItems" :locked="false" preview />
+    </section>
     <section id="palette">
       <h2>语义颜色</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0">
 <ThemePreview v-for="tone in (['light','dark','system'] as const)" :key="tone" :mode="tone" :label="tone==='light'?'浅色':tone==='dark'?'深色':'跟随系统'" :selected="tone===sampleTheme" @click="sampleTheme=tone"/></div>

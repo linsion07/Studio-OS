@@ -19,10 +19,10 @@ const matches = computed(() => rows.value.map((row) => candidates(row, store.ass
   <div class="row wrap">
     <b class="grow">核对商品 · {{ rows.length }}</b>
     <span class="muted small">{{ receiving ? '已知小计' : '已选购预算' }} ¥{{ money(total) }}</span>
-    <button class="button" :disabled="rows.length >= 60" @click="rows.push(blank())"><Plus />补充商品</button>
+    <button class="button" :disabled="rows.length >= 60" @click="rows.push({...blank(),alternative:false})"><Plus />补充商品</button>
   </div>
   <small v-if="!receiving"
-    >{{ conversational ? '请核对本次选购范围。' : '默认保留为备选。' }}勾选纳入采购后才计入预算，缺价项不计金额。库存匹配只供核对。</small
+    >请核对本次选购范围。勾选纳入采购后才计入预算，缺价项不计金额。库存匹配只供核对。</small
   >
   <small v-else>列表中的每一项将新建独立实体档案，请移除重复项。拆包时填写每包数量和单件单位。</small>
   <div class="review-row" v-for="(row, i) in rows" :key="row.id">
@@ -95,14 +95,19 @@ const matches = computed(() => rows.value.map((row) => candidates(row, store.ass
         </button>
       </div>
     </div>
-    <details>
+    <div class="form-grid" v-if="!receiving">
+      <label class="field">购买方式<input v-model="row.purchaseChannel" maxlength="20"/></label>
+      <label class="field">生产厂家<input v-model="row.manufacturer" maxlength="120"/></label>
+      <label class="field wide">商品链接<input v-model.trim="row.url" maxlength="1500"/></label>
+    </div>
+    <details v-else>
       <summary><ChevronDown :size="14" /> 品牌、型号与来源 · {{ row.purchaseChannel || '待补充' }}</summary>
       <div class="form-grid">
         <label class="field">品牌<input v-model="row.brand" maxlength="80" /></label>
         <label class="field">型号<input v-model="row.model" maxlength="160" /></label>
         <label class="field">平台<input v-model="row.purchaseChannel" maxlength="20" /></label>
         <label class="field">商品链接<input v-model.trim="row.url" maxlength="1500" /></label>
-        <label class="field wide">选购理由<input v-model="row.reason" maxlength="500" /></label>
+        <label v-if="receiving" class="field wide">选购理由<input v-model="row.reason" maxlength="500" /></label>
       </div>
     </details>
   </div>

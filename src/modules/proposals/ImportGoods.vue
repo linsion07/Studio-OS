@@ -10,6 +10,7 @@ import { normalizeContent, type Material } from './api'
 import './flow.css'
 import { useModels, label } from '../ai/models'
 import type { Usage } from '../ai/meter'
+import { attachRows, listName } from './school'
 import { safeLink, cleanPage } from '../ai/source'
 import GoodsReview from '../ai/GoodsReview.vue'
 import { material, packed, toAsset, sensitive as privacy, type Product } from '../ai/goods'
@@ -24,8 +25,7 @@ const destination = ref(props.target || 'append')
 const store = useWorkspace(),
   repo = useProposalRepository(),
   router = useRouter()
-const title = ref(''),
-  location = ref(''),
+const location = ref(''),
   saving = ref(false),
   processing = ref(false)
 const draftId = 't-' + crypto.randomUUID()
@@ -170,6 +170,7 @@ async function run(page = false) {
       m.piece = read('pieceUnit', 16)
       m.name = read('name', 140)
       m.brand = read('brand', 80)
+      m.manufacturer=read('manufacturer',120)
       m.specification = read('specification', 300)
       m.model = read('model', 160)
       m.unit = read('unit', 16)
@@ -194,13 +195,13 @@ async function run(page = false) {
       )
         m.priceCents = scaled(price, 2)
       else if (price || coupon) {
-        if (!coupon && images.value.length) m.suggested = scaled(price, 2)
+        if (!coupon && (images.value.length || tokens.includes(price))) m.suggested = scaled(price, 2)
         m.hint = '请核实单价 · ' + (price || '未知') + (coupon ? ' · 条件价 ' + coupon : '')
       }
       return m
     })
     items.value = rows
-    title.value ||= rows[0].name ? rows[0].name.slice(0, 60) + '采购申请' : ''
+    for (const row of rows) row.alternative=false
   } catch (e) {
     error.value = page
       ? '无法读取公开商品页，请改用商品截图或文字。'
@@ -258,13 +259,14 @@ async function submit() {
       emit('close')
       await router.push({ name: 'assets' })
     } else {
-      if (!title.value.trim()) throw Error('请填写申报标题')
+      const materials=attachRows(rows.map(material),store.settings.purchaseForm)
+      if(materials.every(m=>m.alternative)) throw Error('请勾选至少一项物料')
       const author = store.session?.user.displayName || store.settings.applicant || '本机用户'
       await repo.value.change(draftId, 0, 'initiator', {
         type: 'create',
         author,
         teacher: '',
-        content: normalizeContent({ title: title.value.trim(), materials: rows.map(material) }),
+        content: normalizeContent({ title:listName(materials),materials }),
       })
       store.message('采购草稿已创建')
       emit('close')
@@ -370,9 +372,6 @@ async function submit() {
         <label class="field" v-if="destination === 'asset'"
           >存放位置<input v-model="location" maxlength="500" placeholder="例如 电子实验室 / A 柜"
         /></label>
-        <label class="field" v-if="destination === 'draft'"
-          >申报标题<input v-model="title" maxlength="80"
-        /></label>
         <GoodsReview v-model="items" :receiving="destination === 'asset'" />
       </fieldset>
     </div>
@@ -380,7 +379,7 @@ async function submit() {
       <span role="alert" v-if="error" class="error grow">{{ error }}</span>
       <button v-if="busy" class="button" @click="stop">取消请求</button
       ><button v-else-if="items.length" class="button" :disabled="saving" @click="previousStep">上一步</button
-      ><button class="button" v-else :disabled="processing" @click="items = [blank()]">手动补充</button>
+      ><button class="button" v-else :disabled="processing" @click="items = [{...blank(),alternative:false}]">手动补充</button>
       <button
         v-if="previous.length && !items.length"
         :disabled="busy"

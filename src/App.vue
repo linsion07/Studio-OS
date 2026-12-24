@@ -93,7 +93,7 @@ watch(
   },
 )
 const current = computed(() => {
-  if (route.name === 'material') return { title: '采购话题详情' }
+  if (route.name === 'material') return { title: '申购清单' }
   return pages.find((page) => page.name === route.name) ?? { title: '工作空间' }
 })
 

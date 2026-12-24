@@ -316,10 +316,10 @@ useDirectory(() => [
             v-else-if="!topics.length"
             :icon="ClipboardList"
             title="还没有采购话题"
-            detail="选定材料后即可生成采购申请 PDF。"
+            detail="选定材料后即可导出 Excel 申购清单。"
           >
             <RouterLink :to="{ name: 'materials', query: { create: '1' } }" class="button primary"
-              >新建采购话题</RouterLink
+              >手动录入</RouterLink
             >
           </Empty>
           <TransitionGroup name="flow" tag="div" v-else class="recent-topics">

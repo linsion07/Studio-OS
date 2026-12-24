@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useDirectory } from '../design/navigation'
+import SchoolFields from './proposals/SchoolFields.vue'
+import { schoolDefaults } from './proposals/college'
 import AboutStudio from './AboutStudio.vue'
 import ModelSettings from './proposals/ModelSettings.vue'
 import { computed, ref, watch } from 'vue'
@@ -57,10 +59,8 @@ const showGuide = ref(false)
 
 const themeOptions: Record<Settings['theme'], string> = { light: '浅色', dark: '深色', system: '跟随系统' }
 const themes = computed(() => Object.entries(themeOptions) as [Settings['theme'], string][])
-const templates = [
-  { key: 'official' as const, label: '公文式模板', detail: 'A4 公文风格，含页眉、Logo、编号与签字栏' },
-  { key: 'compact' as const, label: '简洁版模板', detail: '紧凑排版，适合多材料清单与快速审阅' },
-]
+const courseTemplates=ref((store.settings.courseTemplates||[]).map(c=>({...c})))
+const purchaseForm = ref({ ...schoolDefaults, ...store.settings.purchaseForm })
 
 watch(
   () => store.settings.studio,
@@ -258,7 +258,7 @@ const groups = [
     label: '工作空间',
     items: [
       { key: 'identity', label: '工作室信息', icon: Building2, words: '学校 名称 logo 标志' },
-      { key: 'pdf', label: '申报与 PDF', icon: FileText, words: '模板 紧凑 版式 申请表' },
+      { key: 'excel', label: '申报与 Excel', icon: FileText, words: '模板 耗材 课程 老师 专业 实验室 申购清单 xlsx' },
       { key: 'shared', label: '账号与协作', icon: Users, words: '共享服务器 登录 注册 同步 成员 密码 连接' },
     ],
   },
@@ -287,7 +287,7 @@ const sections = groups.flatMap((g) => g.items)
 const page = computed(
   () =>
     sections.find(
-      (i) => i.key === (route.params.section || (route.query.model ? 'model' : route.hash.slice(1))),
+      (i) => i.key === (['pdf','#pdf'].includes(String(route.params.section || route.hash)) ? 'excel' : route.params.section || (route.query.model ? 'model' : route.hash.slice(1))),
     ) || sections[0],
 )
 const results = computed(() =>
@@ -431,7 +431,7 @@ const shortcuts = [
               </div>
               <div class="detail-label grow">
                 <b>{{ store.settings.logo ? '已配置 Logo' : '尚未配置 Logo' }}</b>
-                <small>支持 PNG / JPG / SVG，自动压缩；显示在 PDF 页眉左侧。未配置时使用文字标识。</small>
+                <small>支持 PNG / JPG / SVG。学院 Excel 模板不使用 Logo。</small>
               </div>
               <input
                 ref="fileInput"
@@ -460,32 +460,22 @@ const shortcuts = [
           </div>
           <div class="wide row">
             <button class="button primary" :disabled="busy">保存学校与工作室信息</button>
-            <span class="small muted">修改后新导出的 PDF 立即生效；已归档文件不会被改写。</span>
+            <span class="small muted">申购表头可在「申报与 Excel」中设置。</span>
           </div>
         </form>
       </section>
-      <section class="panel dialog-body" v-else-if="page.key === 'pdf'">
-        <div class="field wide">
-          <span class="field-label">PDF 模板</span>
-          <div class="template-options">
-            <button
-              v-for="item in templates"
-              :key="item.key"
-              type="button"
-              class="template-option"
-              :class="{ active: store.settings.pdfTemplate === item.key }"
-              :aria-pressed="store.settings.pdfTemplate === item.key"
-              :disabled="busy"
-              @click="apply({ pdfTemplate: item.key }, 'PDF 模板已切换')"
-            >
-              <b>{{ item.label }}</b>
-              <small>{{ item.detail }}</small>
-            </button>
-          </div>
+      <form v-else-if="page.key === 'excel'" class="panel dialog-body form-grid"
+        @submit.prevent="apply({ purchaseForm: { ...purchaseForm }, courseTemplates:courseTemplates.map(c=>({...c})) }, '申购模板已保存')">
+        <div class="wide">
+          <h2>学院耗材申购清单</h2>
+          <small>附件 2 · Excel 工作簿 · 每项三行 · A4 横向</small>
         </div>
-
-        <small>仅影响新导出的申请表。页眉与落款可在工作室信息和个人资料中设置。</small>
-      </section>
+        <SchoolFields :form="purchaseForm" :presets="courseTemplates" />
+        <small class="wide">专业仅用于选择模板，Excel 对应课程列填写课程名。修改模板不会改写已有清单。</small>
+        <div class="wide row">
+          <button class="button primary" :disabled="busy || !purchaseForm.heading.trim()">保存申购模板</button>
+        </div>
+      </form>
       <section v-else-if="page.key === 'shared'" id="shared" class="panel">
         <div class="panel-head">
           <div>
@@ -678,7 +668,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8765</code></pre>
           首次启动会自动创建 SQLite 数据库。生产部署请置于 HTTPS
           反向代理之后，并配置强口令；界面只保存服务地址，登录 Token 仅驻留内存。
         </p>
-        <p class="small muted">登录后创建话题，可邀请一名同学共同选材。确认后导出 PDF，交给老师。</p>
+        <p class="small muted">录入物资与报价，选择老师和课程，导出 Excel 交给老师。</p>
       </div>
       <footer class="dialog-actions">
         <button class="button primary" @click="showGuide = false">知道了</button>

@@ -14,7 +14,25 @@ export type Status =
   | 'accepted'
   | 'archived'
 
+export interface Quote {
+  method: string
+  manufacturer: string
+  address: string
+  note: string
+  priceCents: number
+}
+export interface Course {
+  major: string
+  lab: string
+  teacher: string
+  course: string
+}
+export interface SchoolRow extends Course {
+  selected: number
+  quotes: Quote[]
+}
 export interface Material {
+  school?: SchoolRow
   brand?: string
   reason?: string
   id: string
@@ -168,7 +186,7 @@ export interface ExportContext {
   approval: Event | null
   draft: boolean
 }
-export type ExportFormat = 'docx' | 'pdf'
+export type ExportFormat = 'docx' | 'pdf' | 'xlsx'
 
 export interface ProposalRepository {
   list(query: string, filter: TopicFilter, page: number, size?: number): Promise<Queue>
@@ -197,6 +215,7 @@ export function normalizeContent(raw: Partial<Content> | undefined | null): Cont
     favorite: Boolean(content.favorite),
     projectId: content.projectId ?? '',
     materials: materials.map((item, index) => ({
+      school: item.school,
       brand: item.brand ?? '',
       reason: item.reason ?? '',
       id: item.id || `m${index}`,
@@ -308,7 +327,7 @@ export const eventLabels: Record<string, string> = {
   comment: '发表评论',
   rating: '提交评价',
   confirmed: '确认当前版本',
-  issued: '生成正式 PDF',
+  issued: '申购清单定稿',
   withdrawn: '撤销确认',
   reopened: '重新编辑',
   submitted: '旧版申报',

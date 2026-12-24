@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { useDirectory } from '../../design/navigation'
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, Cloud, FilePenLine, Laptop, Plus, RefreshCw, Search, Star } from 'lucide-vue-next'
 import { useWorkspace } from '../../store'
 
-import Dialog from '../../ui/Dialog.vue'
+import { newMaterial } from './school'
 import Empty from '../../ui/Empty.vue'
 import Pager from '../../ui/Pager.vue'
 import { useProposalRepository } from './repository'
@@ -14,7 +14,6 @@ import {
   moment,
   roleLabels,
   statusLabels,
-  type Change,
   normalizeContent,
   type Summary,
   type TopicFilter,
@@ -44,7 +43,7 @@ let request = 0
 let timer = 0
 
 const tabs: { key: TopicFilter; label: string }[] = [
-  { key: 'all', label: '全部话题' },
+  { key: 'all', label: '全部清单' },
   { key: 'favorite', label: '收藏' },
   { key: 'review', label: '已定稿' },
   { key: 'archived', label: '已归档' },
@@ -172,51 +171,23 @@ function openTopic(item: Summary) {
   void router.push({ name: 'material', params: { id: item.id } })
 }
 
-// Create dialog
-const createOpen = ref(false)
-const createBusy = ref(false)
-const createError = ref('')
-const form = reactive({ title: localStorage.getItem('idea:' + scope) || '' })
-watch(
-  () => form.title,
-  (v) => localStorage.setItem('idea:' + scope, v),
-)
-function openCreate() {
-  createOpen.value = true
-  createError.value = ''
-}
-function closeCreate() {
-  createOpen.value = false
-  if (route.query.create) router.replace({ name: 'materials' })
-}
-async function createTopic() {
-  if (createBusy.value || !form.title.trim()) return
-  const author = store.session?.user.displayName || store.settings.applicant || '本机用户'
-  const change: Change = {
-    type: 'create',
-    author,
-    teacher: '',
-    content: normalizeContent({ title: form.title.trim() }),
-  }
-  const id = 't-' + crypto.randomUUID()
-  createBusy.value = true
+const createBusy=ref(false)
+async function openCreate() {
+  if (demo.value || createBusy.value) return
+  createBusy.value=true
+  const id='t-'+crypto.randomUUID()
   try {
-    await repo.value.change(id, 0, 'initiator', change)
-    createBusy.value = false
-    createOpen.value = false
-    form.title = ''
-    localStorage.removeItem('idea:' + scope)
-    await router.push({ name: 'material', params: { id } })
-  } catch (cause) {
-    createError.value = cause instanceof Error ? cause.message : String(cause)
-  } finally {
-    createBusy.value = false
-  }
+    await repo.value.change(id,0,'initiator',{
+      type:'create',author:store.session?.user.displayName || store.settings.applicant || '本机用户',teacher:'',
+      content:normalizeContent({title:'新申购清单',materials:[newMaterial(store.settings.purchaseForm)]})
+    })
+    await router.replace({name:'material',params:{id}})
+  } catch(cause){error.value=String(cause)}
+  finally{createBusy.value=false}
 }
-
 applyRoute()
 useDirectory(()=>[
-  {label:'话题目录',rows:tabs.map(t=>({label:t.label,active:filter.value===t.key,run:()=>chooseFilter(t.key)}))},
+  {label:'清单目录',rows:tabs.map(t=>({label:t.label,active:filter.value===t.key,run:()=>chooseFilter(t.key)}))},
   ...(!demo.value&&rows.value.length?[{label:'当前列表',rows:rows.value.slice(0,5).map(item=>({icon:FilePenLine,key:item.id,label:item.title,run:()=>openTopic(item)}))}]:[])
 ])
 </script>
@@ -226,17 +197,17 @@ useDirectory(()=>[
     <header class="page-header">
       <div>
         <h1>物料申报</h1>
-        <p>记录采购想法，选定材料后生成申请表。</p>
+        <p>录入物资与报价，按学院模板导出 Excel。</p>
       </div>
       <div class="row wrap">
         <button class="icon-button" :disabled="loading" aria-label="刷新话题列表" @click="load">
           <RefreshCw />
         </button>
-        <div class="row"><button class="button" :disabled="demo" @click="assistant.openImport('draft')"><ScanLine/>智能导入</button><button class="button primary" :disabled="demo" @click="openCreate"><Plus />新建采购话题</button></div>
+        <div class="row"><button class="button" :disabled="demo" @click="assistant.openImport('draft')"><ScanLine/>AI 导入</button><button class="button primary" :disabled="demo || createBusy" @click="openCreate"><Plus />手动录入</button></div>
       </div>
     </header>
 
-    <section v-if="!demo" class="panel context-bar">
+    <section v-if="!demo && remote" class="panel context-bar">
       <template v-if="remote && store.session">
         <span class="mini-icon"><Cloud /></span>
         <span class="detail-label grow">
@@ -278,7 +249,7 @@ useDirectory(()=>[
           <label class="search-input">
             <Search /><input
               v-model="query"
-              placeholder="搜索标题、编号或成员"
+              placeholder="搜索物料、编号或成员"
               aria-label="搜索采购话题"
             />
           </label>
@@ -290,10 +261,9 @@ useDirectory(()=>[
           <table class="proposal-queue">
             <thead>
               <tr>
-                <th>话题名称 / 编号</th>
+                <th>申购清单 / 编号</th>
                 <th>状态</th>
                 <th>成员</th>
-                <th>分类 / 标签</th>
                 <th>申请预算</th>
                 <th>最近更新</th>
               </tr>
@@ -309,10 +279,6 @@ useDirectory(()=>[
                 </td>
                 <td>
                   {{ item.author }}<small v-if="item.partner"> / {{ item.partner }}</small>
-                </td>
-                <td>
-                  <span class="tag">{{ item.category || '未分类' }}</span>
-                  <small v-if="item.tags.length" class="queue-sub">{{ item.tags.join(' · ') }}</small>
                 </td>
                 <td class="tabular">¥{{ money(item.budgetCents) }}</td>
                 <td>
@@ -330,10 +296,9 @@ useDirectory(()=>[
           <table class="proposal-queue">
             <thead>
               <tr>
-                <th>话题名称 / 编号</th>
+                <th>申购清单 / 编号</th>
                 <th>状态</th>
                 <th>成员</th>
-                <th>分类 / 标签</th>
                 <th>申请预算</th>
                 <th>最近更新</th>
                 <th></th>
@@ -353,10 +318,6 @@ useDirectory(()=>[
                 <td>
                   {{ item.author }}<small v-if="item.partner"> / {{ item.partner }}</small>
                 </td>
-                <td>
-                  <span class="tag">{{ item.category || '未分类' }}</span>
-                  <small v-if="item.tags.length" class="queue-sub">{{ item.tags.join(' · ') }}</small>
-                </td>
                 <td class="tabular">¥{{ money(item.budgetCents) }}</td>
                 <td>
                   <small>{{ moment(item.updatedAt) }}</small>
@@ -368,42 +329,19 @@ useDirectory(()=>[
         </div>
         <Empty
           v-else-if="!loading"
-          :title="query ? '没有匹配的采购话题' : '从一个采购想法开始'"
+          :title="query ? '没有匹配的采购话题' : '新建申购清单'"
           :detail="
             query
               ? '请尝试其他标题、编号、成员、分类或标签。'
-              : '填写标题即可开始，材料和用途可以稍后补充。'
+              : '手动填写物料，或导入商品文字、链接和截图。'
           "
         >
-          <button v-if="!query" class="button" @click="openCreate"><Plus />新建采购话题</button>
+          <button v-if="!query" class="button" @click="openCreate"><Plus />手动录入</button>
         </Empty>
         <div v-else class="panel-body muted" role="status">正在读取采购话题…</div>
         <Pager v-if="total > 15" :page="page" :size="15" :total="total" @update="page = $event" />
       </template>
     </section>
 
-    <Dialog v-if="createOpen" title="新建采购话题" :busy="createBusy" @close="closeCreate">
-      <form @submit.prevent="createTopic">
-        <fieldset class="dialog-body form-grid" :disabled="createBusy">
-          <label class="field wide">
-            话题标题
-            <input
-              v-model="form.title"
-              maxlength="140"
-              required
-              autofocus
-              placeholder="例如：春季工坊开发板与传感器补充采购"
-            />
-          </label>
-          <p v-if="createError" class="error wide" role="alert">{{ createError }}</p>
-        </fieldset>
-        <footer class="dialog-actions">
-          <button type="button" class="button" :disabled="createBusy" @click="closeCreate">取消</button>
-          <button class="button primary" :disabled="createBusy">
-            {{ createBusy ? '正在创建…' : '创建话题' }}
-          </button>
-        </footer>
-      </form>
-    </Dialog>
   </div>
 </template>

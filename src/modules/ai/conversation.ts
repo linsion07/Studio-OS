@@ -198,6 +198,7 @@ export function interpret(
     row.model = read(r.model, 160) || row.model
     row.unit = read(r.unit, 16) || row.unit
     row.brand = read(r.brand, 80) || row.brand
+    row.manufacturer = read(r.manufacturer,120) || row.manufacturer
     const pack = read(r.packSize, 6)
     if (/^[1-9]\d*$/.test(pack)) row.pack = pack
     row.piece = read(r.pieceUnit, 16) || row.piece

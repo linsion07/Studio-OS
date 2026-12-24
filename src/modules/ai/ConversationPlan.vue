@@ -6,6 +6,7 @@ import { useWorkspace } from '../../store'
 import Dialog from '../../ui/Dialog.vue'
 import { useProposalRepository } from '../proposals/repository'
 import { normalizeContent } from '../proposals/api'
+import { attachRows,listName } from '../proposals/school'
 import { validUrl } from '../proposals/plan'
 import { useAssistant } from './assistant'
 import { type Sheet } from './conversation'
@@ -80,18 +81,13 @@ async function save() {
       s.target = '/assets'
     } else {
       const author = store.session?.user.displayName || store.settings.applicant || '本机用户'
-      const { title, purpose, background, necessity, selectionRationale } = s
       await repo.value.change(s.id, 0, 'initiator', {
         type: 'create',
         author,
         teacher: '',
         content: normalizeContent({
-          title,
-          purpose,
-          background,
-          necessity,
-          selectionRationale,
-          materials: rows.map(material),
+          title:listName(rows),
+          materials: attachRows(rows.map(material),store.settings.purchaseForm),
         }),
       })
       s.target = '/materials/' + s.id
@@ -150,7 +146,7 @@ async function save() {
       <label class="field" v-if="destination === 'receive'"
         >存放位置<input v-model="location" maxlength="500" placeholder="例如 实验室 / A 柜"
       /></label>
-      <template v-else>
+      <template v-else-if="destination === 'edit'">
         <label class="field">申报标题<input v-model="form.title" maxlength="80" /></label>
         <label class="field">采购用途<textarea v-model="form.purpose" rows="2" maxlength="1200" /></label>
         <details>

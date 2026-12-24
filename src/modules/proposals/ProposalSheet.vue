@@ -3,37 +3,27 @@ import { useDirectory } from '../../design/navigation'
 import { ref, computed, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import {
-  Sparkles,
   ArrowLeft,
-  Check,
   Plus,
   ScanLine,
   Undo2,
   Redo2,
   Ellipsis,
   RefreshCw,
-  ChevronRight,
   MessageSquare,
   History,
   FileText,
-  UserPlus,
 } from 'lucide-vue-next'
 import Dialog from '../../ui/Dialog.vue'
 import Pager from '../../ui/Pager.vue'
-import NumberTicker from '../../ui/NumberTicker.vue'
-import {useAssistant} from '../ai/assistant'
 import { useWorkspace } from '../../store'
 import type { SharedUser } from '../../shared'
 import { useProposalRepository } from './repository'
 import {
   normalizeContent,
   budget,
-  alternativesTotal,
-  awaitingPrice,
-  purchasedMaterials,
   subtotal,
   money,
-  topicCategories,
   moment,
   eventLabels,
   inviteLabels,
@@ -45,31 +35,35 @@ import {
   type Content,
   type Event as Log,
 } from './api'
-import { blank, issues } from './plan'
+
 import { cache } from './cache'
-import Materials from './Materials.vue'
+import CollegeRows from './CollegeRows.vue'
+import { checkRows, newMaterial, attachRows, listName } from './school'
 import ImportGoods from './ImportGoods.vue'
+import ExcelDialog from './ExcelDialog.vue'
+import {
+  schoolDefaults,
+  filename,
+  generateExcel,
+  type SchoolFields as FormData,
+  type Archive,
+} from './college'
+import type { Proposal } from './api'
 import PdfPreviewDialog from './PdfPreviewDialog.vue'
 import './proposals.css'
 import './flow.css'
 const props = defineProps<{ id: string }>()
-const assistant=useAssistant()
 const store = useWorkspace(),
   repo = useProposalRepository(),
   router = useRouter()
-const scope =
-  (store.session ? store.session.baseUrl + '|' + store.session.user.id : 'local') + '|' + props.id
+const scope = (store.session ? store.session.baseUrl + '|' + store.session.user.id : 'local') + '|' + props.id
 const detail = shallowRef<Detail>(),
   p = computed(() => detail.value?.proposal)
 const localRole = ref<Role>('initiator'),
   role = computed<Role>(() => {
     if (!store.session) return localRole.value
     const id = store.session.user.id
-    return p.value?.authorId === id
-      ? 'initiator'
-      : p.value?.partner?.accountId === id
-        ? 'partner'
-        : 'teacher'
+    return p.value?.authorId === id ? 'initiator' : p.value?.partner?.accountId === id ? 'partner' : 'teacher'
   })
 const owner = computed(() => role.value === 'initiator'),
   accepted = computed(() => p.value?.partner?.status === 'accepted')
@@ -80,15 +74,12 @@ const confirmed = computed(() =>
   role.value === 'initiator' ? p.value?.authorConfirmed : p.value?.partnerConfirmed,
 )
 const ready = computed(() => p.value?.authorConfirmed && (!accepted.value || p.value?.partnerConfirmed))
-const draft = ref<Content>(normalizeContent({})),
-  step = ref(0),
-  stages = ['提出想法', '选择材料', '方案确认', '生成 PDF']
+const draft = ref<Content>(normalizeContent({}))
 const busy = ref(false),
   saving = ref(false),
   error = ref(''),
   modal = ref(''),
-  page = ref(1),
-  materials = ref<InstanceType<typeof Materials>>()
+  page = ref(1)
 const undo = ref<string[]>([]),
   redo = ref<string[]>([]),
   removed = ref(false),
@@ -103,11 +94,7 @@ let previous = '',
   pending: Promise<boolean> | undefined,
   checkpoint = 0
 const dirty = computed(() => !!p.value && raw() !== JSON.stringify(p.value.content))
-const warnings = computed(() => issues(draft.value))
-const chosen = computed(() => purchasedMaterials(draft.value))
-const pendingPriceCount = computed(() => draft.value.materials.filter(awaitingPrice).length)
-const alternativeCount = computed(() => draft.value.materials.filter((m) => m.alternative).length)
-const formatYuan = (cents: number) => '¥' + money(cents)
+const warnings = computed(() => checkRows(draft.value.materials))
 const signature = computed(() => !dirty.value && confirmed.value)
 function reset(s: string) {
   previous = s
@@ -153,18 +140,29 @@ function travel(back = true) {
   removed.value = false
   changed()
 }
-const fromClipboard=ref(false)
-function prepareCopy(){
-  const {title,background,purpose}=draft.value
-  const lines=chosen.value.map(m=>[m.name,m.specification,m.quantityMilli/1000+m.unit].join(' · '))
-  assistant.explain(['请根据下列资料拟写采购背景、用途和必要性，分别列出，不编造价格或审批意见。',title,background,purpose,...lines].filter(Boolean).join('\n'),'purchase')
+const fromClipboard = ref(false)
+function showImport() {
+  fromClipboard.value = false
+  modal.value = 'import'
+}
+function addRow() {
+  append([newMaterial(store.settings.purchaseForm)])
 }
 function keys(e: KeyboardEvent) {
-  if(e.target instanceof Element && e.target.closest('.assistant-drawer'))return
-  if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='v'&&!modal.value&&!document.querySelector('dialog[open]')&&writable.value&&!busy.value&&!conflict.value){
+  if (e.target instanceof Element && e.target.closest('.assistant-drawer')) return
+  if (
+    e.ctrlKey &&
+    e.shiftKey &&
+    e.key.toLowerCase() === 'v' &&
+    !modal.value &&
+    !document.querySelector('dialog[open]') &&
+    writable.value &&
+    !busy.value &&
+    !conflict.value
+  ) {
     e.preventDefault()
-    fromClipboard.value=true
-    modal.value='import'
+    fromClipboard.value = true
+    modal.value = 'import'
     return
   }
   if (!(e.ctrlKey || e.metaKey) || modal.value || e.isComposing) return
@@ -175,16 +173,34 @@ function keys(e: KeyboardEvent) {
   travel(key === 'z' && !e.shiftKey)
 }
 function append(ms: Material[]) {
-  if (draft.value.materials.length + ms.length > 60) {
+  const old = draft.value.materials
+  const first = old[0]
+  const replaceEmpty =
+    modal.value === 'import' &&
+    old.length === 1 &&
+    first &&
+    !first.name &&
+    !first.specification &&
+    !first.model &&
+    !first.unit &&
+    first.quantityMilli === 1000 &&
+    !first.priceCents &&
+    first.school &&
+    !first.school.quotes.some((q) => q.priceCents || q.method || q.address || q.manufacturer || q.note)
+  if (old.length + ms.length - (replaceEmpty ? 1 : 0) > 60) {
     error.value = '每个话题最多 60 项'
     modal.value = ''
     return
   }
   checkpoint = 0
-  draft.value.materials = [...draft.value.materials, ...ms]
+  const additions = attachRows(ms, store.settings.purchaseForm)
+  if (replaceEmpty && first.school) {
+    const { lab, teacher, major, course } = first.school
+    for (const m of additions) Object.assign(m.school!, { lab, teacher, major, course })
+  }
+  draft.value.materials = [...(replaceEmpty ? [] : old), ...additions]
   modal.value = ''
   nextTick(() => {
-    materials.value?.open(ms[0].id)
     document.getElementById(ms[0].id + 'name')?.focus()
   })
 }
@@ -216,15 +232,6 @@ async function load(n = 1) {
     const doc = result.proposal
     reset(JSON.stringify(doc.content))
     if (initial) {
-      step.value = editing.value
-        ? doc.authorConfirmed || doc.partnerConfirmed
-          ? 2
-          : doc.content.materials.length
-            ? 1
-            : 0
-        : doc.submittedRevision
-          ? 3
-          : 2
       initial = false
       const saved = await cache<{ base: number; body: string }>(scope)
       if (saved && saved.body !== raw()) {
@@ -247,12 +254,22 @@ async function persist() {
   try {
     while (dirty.value && p.value && writable.value && !conflict.value) {
       const sent = raw()
+      const content: Content = JSON.parse(sent)
+      if (content.title === '新申购清单' || content.materials.some((m) => m.school))
+        content.title = listName(content.materials)
       const result = await repo.value.change(props.id, p.value.version, role.value, {
         type: 'save',
-        content: JSON.parse(sent),
+        content,
       })
       detail.value = result
       page.value = 1
+      if (
+        content.materials.some((m) => m.school) &&
+        !result.proposal.content.materials.some((m) => m.school)
+      ) {
+        conflict.value = raw()
+        throw Error('共享服务版本过低，未保存课程和报价。请更新服务端后恢复草稿。')
+      }
       if (sent === raw()) reset(JSON.stringify(result.proposal.content))
       backup()
     }
@@ -293,30 +310,6 @@ onBeforeUnmount(() => {
 function back() {
   router.push({ name: 'materials' })
 }
-function go(n: number) {
-  if (step.value === 1 && n !== 1) removed.value = false
-  if (busy.value || n < 0 || n > 3) return
-  if (n === 3 && !editing.value && !p.value?.submittedRevision) return
-  if (n === 3 && editing.value && (!ready.value || dirty.value || warnings.value.length)) {
-    n = 2
-    feedback.value = '请先完成方案确认'
-  }
-  if (!editing.value && n < 2) n = 2
-  step.value = n
-  document.getElementById('main')?.scrollTo(0, 0)
-}
-async function focus(id: string) {
-  go(['title', 'purpose'].includes(id) ? 0 : 1)
-  await nextTick()
-  const m = draft.value.materials.find((m) => id.startsWith(m.id))
-  if (m) materials.value?.open(m.id)
-  await nextTick()
-  const el = document.getElementById(id)
-  el?.focus()
-  el?.classList.add('marked-field')
-  el?.addEventListener('input', () => el.classList.remove('marked-field'), { once: true })
-  el?.scrollIntoView({ block: 'center' })
-}
 const users = ref<SharedUser[]>([]),
   invite = ref(''),
   message = ref(''),
@@ -347,7 +340,10 @@ async function mutate(change: Change) {
       logError.value = error.value
       return
     }
-    if (change.type === 'confirm' && warnings.value.length) return
+    if (change.type === 'confirm' && warnings.value) {
+      error.value = warnings.value
+      return
+    }
     const result = await repo.value.change(props.id, p.value.version, role.value, change)
     detail.value = result
     page.value = 1
@@ -358,14 +354,9 @@ async function mutate(change: Change) {
       score.value = 0
     } else modal.value = ''
     if (change.type === 'reopen') {
-      step.value = 1
       undo.value = []
       redo.value = []
     }
-    if (change.type === 'confirm' && ready.value) step.value = 3
-    if (change.type === 'withdraw' || change.type === 'invite' || change.type === 'removeInvite')
-      step.value = Math.min(2, step.value)
-    if (change.type === 'archiveTopic') step.value = 2
     feedback.value = eventLabels[result.events[0]?.kind] || '已保存'
   } catch (e) {
     logError.value = error.value = String(e)
@@ -409,50 +400,44 @@ function post() {
       : { type: 'comment', body, replyTo: reply.value?.version ?? null },
   )
 }
-const pdf = shallowRef<{ pages: string[]; bytes: Uint8Array; name: string; draft: boolean }>(),
-  photos = ref(false),
-  qr = ref(false),
-  saved = ref('')
+type ExcelView = {
+  doc: Proposal
+  form: FormData
+  draft: boolean
+  issue: boolean
+  archive?: Archive
+  legacy?: Uint8Array
+}
+const excel = ref<ExcelView>()
+const saved = ref('')
+const pdf = shallowRef<{ pages: string[]; bytes: Uint8Array; name: string }>()
+const sheetKey = (doc: Proposal) => scope + '|xlsx|' + doc.revision
 async function preview(draftMode = false, revision?: number) {
   if (busy.value || !p.value) return
   busy.value = true
-  error.value = ''
-  logError.value = ''
-  saved.value = ''
+  error.value = logError.value = saved.value = ''
   try {
     if (dirty.value && !(await flush())) return
-    const engine = await import('./purchasePdf')
-    let doc = p.value
     const issue = !draftMode && !revision && editing.value
-    if (issue && (!ready.value || warnings.value.length || !owner.value)) throw Error('请先完成方案确认')
-    if (!issue && !draftMode) doc = (await repo.value.exportContext(props.id, false, revision)).locked
-    const key = scope + '|pdf|' + doc.revision
-    let bytes = !draftMode && !issue ? await cache<Uint8Array>(key) : undefined
-    if (!bytes)
-      bytes = await engine.generate(issue ? { ...doc, updatedAt: Date.now() } : doc, {
-        ...store.settings,
-        photos: photos.value,
-        qr: qr.value,
-        draft: draftMode,
-      })
-    const pages = await engine.render(bytes)
-    if (issue) {
-      const result = await repo.value.change(props.id, doc.version, role.value, { type: 'issue' })
-      detail.value = result
-      page.value = 1
-      feedback.value = '正式 PDF 已生成'
-      undo.value = []
-      redo.value = []
-    }
-    if (!draftMode) await cache(key, bytes).catch(() => (feedback.value = '本机空间不足，请另存文件'))
-    pdf.value = {
-      pages,
-      bytes,
-      name:
-        '工作室物料采购申请表_' + doc.applicationNo + '_V' + doc.revision + (draftMode ? '_草稿' : ''),
+    if (issue && (!ready.value || warnings.value || !owner.value)) throw Error('请先核对申购清单')
+    const doc =
+      draftMode || issue ? p.value : (await repo.value.exportContext(props.id, false, revision)).locked
+    const key = sheetKey(doc)
+    const locked = !draftMode && !issue
+    const archive = locked ? await cache<Archive>(key) : undefined
+    const legacy = locked ? await cache<Uint8Array>(scope + '|pdf|' + doc.revision) : undefined
+
+    excel.value = {
+      doc,
       draft: draftMode,
+      issue,
+      archive,
+      legacy,
+      form: archive
+        ? { ...schoolDefaults, heading: archive.heading }
+        : { ...schoolDefaults, ...store.settings.purchaseForm },
     }
-    modal.value = 'pdf'
+    modal.value = 'excel'
   } catch (e) {
     error.value = logError.value = String(e)
   } finally {
@@ -460,8 +445,68 @@ async function preview(draftMode = false, revision?: number) {
   }
 }
 function closeFile() {
+  if (busy.value) return
+  excel.value = pdf.value = undefined
   modal.value = ''
-  pdf.value = undefined
+}
+async function submitExcel() {
+  const view = excel.value
+  if (!view || busy.value) return
+  busy.value = true
+  logError.value = saved.value = ''
+  try {
+    const { doc, form, draft, issue } = view
+    const file = view.archive || {
+      bytes: await generateExcel(doc, form, draft),
+      name: filename(form, doc, draft),
+      heading: form.heading,
+    }
+    if (issue) {
+      if (
+        !editing.value ||
+        !owner.value ||
+        !ready.value ||
+        dirty.value ||
+        warnings.value ||
+        p.value?.version !== doc.version
+      )
+        throw Error('方案已变化，请返回重新确认')
+      detail.value = await repo.value.change(props.id, doc.version, role.value, { type: 'issue' })
+      page.value = 1
+      feedback.value = 'Excel 申购清单已定稿'
+      undo.value = []
+      redo.value = []
+      view.issue = false
+    }
+    if (!draft && !view.archive) {
+      view.archive = file
+      await cache(sheetKey(doc), file).catch(() => (logError.value = '本机缓存不足，请立即另存 Excel'))
+    }
+    saved.value = (await repo.value.saveExport('xlsx', file.name, file.bytes)) || ''
+  } catch (e) {
+    logError.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function openLegacy() {
+  const view = excel.value
+  if (!view?.legacy || busy.value) return
+  busy.value = true
+  logError.value = saved.value = ''
+  try {
+    const { render } = await import('./purchasePdf')
+    pdf.value = {
+      pages: await render(view.legacy),
+      bytes: view.legacy,
+      name: '工作室物料采购申请表_' + view.doc.applicationNo + '_V' + view.doc.revision,
+    }
+    modal.value = 'pdf'
+  } catch (e) {
+    logError.value = String(e)
+  } finally {
+    busy.value = false
+  }
 }
 async function save() {
   if (busy.value || !pdf.value) return
@@ -484,42 +529,43 @@ async function restore() {
   reset(old)
   changed()
 }
-const action = computed(() =>
-  step.value === 0
-    ? '选择材料'
-    : step.value === 1
-      ? '预览方案'
-      : step.value === 2
-        ? ready.value && !dirty.value
-          ? '下一步'
-          : signature.value
-            ? '等待同学确认'
-            : '确认方案'
-        : editing.value
-          ? '生成正式 PDF'
-          : '预览并保存 PDF',
-)
-let lastClick = 0
-function next() {
-  if (Date.now() - lastClick < 280) return
-  lastClick = Date.now()
-  if (step.value === 3) {
-    preview()
+async function exportList() {
+  if (busy.value || !p.value || conflict.value) return
+  if (!editing.value) return preview()
+  const invalid = document.querySelector<HTMLInputElement>('.college input:invalid')
+  if (invalid) {
+    invalid.reportValidity()
     return
   }
-  if (step.value === 2 && (!ready.value || dirty.value || warnings.value.length)) {
-    if (warnings.value.length) {
-      focus(warnings.value[0].id)
-      return
-    }
-    mutate({ type: 'confirm' })
+  if (warnings.value) {
+    error.value = warnings.value
     return
   }
-  go(step.value + 1)
+  if (!signature.value) {
+    await mutate({ type: 'confirm' })
+    if (error.value || !confirmed.value) return
+  }
+  if (!owner.value || !ready.value) {
+    feedback.value = '已确认，等待另一位参与人完成确认'
+    return
+  }
+  await preview()
+  if (excel.value?.issue && modal.value === 'excel') await submitExcel()
 }
-useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
-  label,active:step.value===i,disabled:busy.value||(!editing.value&&(i<2||(i===3&&!p.value?.submittedRevision))),run:()=>go(i)
-}))}]:[])
+useDirectory(() =>
+  p.value
+    ? [
+        {
+          label: '清单物料',
+          rows: draft.value.materials.map((m, i) => ({
+            label: i + 1 + '  ' + (m.name || '未命名物料'),
+            key: m.id,
+            run: () => document.getElementById('row-' + m.id)?.scrollIntoView({ block: 'start' }),
+          })),
+        },
+      ]
+    : [],
+)
 </script>
 <template>
   <div class="page flow">
@@ -565,8 +611,8 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
           >
             <summary class="icon-button" aria-label="更多"><Ellipsis /></summary>
             <div class="panel">
-              <button @click="panel('history')"><History />版本与记录</button>
-              <button v-if="editing && member" @click="preview(true)">预览草稿 PDF</button>
+              <button v-if="editing && owner && !p.partner" @click="inviteDialog">邀请同学</button>
+              <button v-if="editing && member" @click="preview(true)">预览草稿 Excel</button>
               <button v-if="member" @click="mutate({ type: 'favorite', favorite: !draft.favorite })">
                 {{ draft.favorite ? '取消收藏' : '收藏话题' }}
               </button>
@@ -583,7 +629,7 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
       >
     </header>
     <p v-if="error" class="error" role="alert">
-      {{ error }} <button class="text-button" @click="load()">重试</button>
+      {{ error }} <button class="text-button" @click="error = ''">知道了</button>
     </p>
     <div class="panel inset" v-if="conflict">
       <p>有未合并的本机草稿。重新读取后核对差异，恢复草稿会建立新修订，原版本仍可在历史中查看。</p>
@@ -595,280 +641,92 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
       </div>
     </div>
     <template v-if="p">
-      <nav class="steps panel">
-        <button
-          v-for="(s, i) in stages"
-          :key="s"
-          :disabled="busy || (!editing && (i < 2 || (i === 3 && !p.submittedRevision)))"
-          @click="go(i)"
-          :class="{ past: i < step, now: i === step }"
-          :aria-current="i === step ? 'step' : undefined"
-        >
-          <b
-            ><Check v-if="i < step" :size="14" /><template v-else>{{ i + 1 }}</template></b
-          >{{ s }}<ChevronRight v-if="i < 3" :size="14" />
+      <section class="row wrap">
+        <button class="button" v-if="writable" :disabled="busy" @click="addRow"><Plus />添加物料</button>
+        <button class="button" v-if="writable" :disabled="busy" @click="showImport">
+          <ScanLine />AI 导入
         </button>
-      </nav>
-      <div class="layout">
-        <section class="panel paper" :key="step">
-          <div class="panel-head">
-            <h2>{{ ['采购想法', '材料清单', '最终方案', '工作室物料采购申请表'][step] }}</h2>
-            <button class="text-button" v-if="step===0&&writable&&!store.settings.demo" :disabled="assistant.busy" title="在助手中预览标题、背景、用途和选购清单，确认后再发送" @click="prepareCopy"><Sparkles/>拟写采购文案</button>
-            <div class="row" v-if="step === 1 && writable">
-              <button class="button" @click="() => {fromClipboard=false;modal='import'}"><ScanLine />AI 导入</button
-              ><button class="button" id="add" @click="append([blank()])"><Plus />快速添加</button>
-            </div>
-            <button v-if="step === 2 && writable" class="text-button" @click="go(0)">修改内容</button>
-          </div>
-          <fieldset
-            v-if="step === 0"
-            class="inset form-grid"
-            :disabled="!writable || busy || !!conflict"
-          >
-            <label class="field wide"
-              >话题标题<input id="title" v-model="draft.title" maxlength="140"
-            /></label>
-            <label class="field wide"
-              >背景描述<textarea
-                rows="3"
-                v-model="draft.background"
-                placeholder="例如，现有工作台面磨损，影响模型装配"
-                maxlength="4000"
-              />
-            </label>
-            <label class="field wide"
-              >采购用途<textarea
-                rows="2"
-                id="purpose"
-                v-model="draft.purpose"
-                maxlength="3200"
-                placeholder="可稍后补充，确认前必填"
-              />
-            </label>
-            <label class="field"
-              >分类<input
-                list="categories"
-                v-model="draft.category"
-                maxlength="40"
-                placeholder="选择或输入"
-              /><datalist id="categories">
-                <option v-for="c in topicCategories" :key="c">{{ c }}</option>
-              </datalist></label
-            >
-            <label class="field"
-              >标签<input
-                :value="draft.tags.join('，')"
-                @change="
-                  draft.tags = ($event.target as HTMLInputElement).value
-                    .split(/[,，]/)
-                    .map((v) => v.trim())
-                    .filter(Boolean)
-                "
-                placeholder="用逗号分隔"
-            /></label>
-            <details class="wide">
-              <summary>必要性与补充说明</summary>
-              <label class="field">必要性<textarea v-model="draft.necessity" maxlength="3200" /></label
-              ><label class="field">补充说明<textarea v-model="draft.notes" maxlength="1800" /></label>
-            </details>
-          </fieldset>
-          <fieldset v-else-if="step === 1" :disabled="!writable || busy || !!conflict">
-            <div class="row inset" v-if="removed" role="status">
-              已移除材料<button class="text-button" @click="travel()">撤销</button>
-            </div>
-            <Materials ref="materials" v-model:items="draft.materials" @remove="remove" />
-            <div v-if="!draft.materials.length" class="inset emptywork">
-              <ScanLine />
-              <h2>添加第一件商品</h2>
-              <p>导入截图、链接或文字，也可以直接填写商品。</p>
-            </div>
-            <div class="inset stack">
-              <small>展开商品可补充来源与图片。备选和待核实金额不计入预算。</small>
-              <details>
-                <summary>比较价格与规格 · {{ draft.materials.length }} 件</summary>
-                <div class="compare" v-for="m in draft.materials" :key="m.id">
-                  <span>{{ m.name }} · {{ m.brand }} {{ m.specification }} {{ m.model }}</span
-                  ><span>¥{{ money(m.priceCents) }} / {{ m.unit }}</span
-                  ><button class="button" @click="m.alternative = !m.alternative">
-                    {{ m.alternative ? '纳入采购' : '转为备选' }}
-                  </button>
-                </div>
-              </details>
-              <label class="field"
-                >选材理由<textarea
-                  rows="2"
-                  v-model="draft.selectionRationale"
-                  maxlength="3200"
-                  placeholder="从规格、价格或适用性说明选择依据"
-                />
-              </label>
-              <label class="field"
-                >预算说明<input
-                  v-model="draft.budgetNote"
-                  maxlength="1600"
-                  placeholder="例如，价格包含配送费用"
-              /></label>
-            </div>
-          </fieldset>
-          <template v-else>
-            <div class="inset stack">
-              <div v-if="step === 3" class="document">
-                <FileText :size="36" />
-                <div>
-                  <h2>{{ p.applicationNo }} · V{{ p.revision }}</h2>
-                  <p>
-                    {{
-                      editing
-                        ? '确认无误后生成正式版，可预览、保存或打印。'
-                        : '申请已定稿，请将 PDF 交给学校老师。'
-                    }}
-                  </p>
-                </div>
-              </div>
-              <h2>{{ draft.title }}</h2>
-              <p v-if="draft.background">{{ draft.background }}</p>
-              <p>用途　{{ draft.purpose || '未填写' }}</p>
-              <p v-if="draft.necessity">必要性　{{ draft.necessity }}</p>
-              <div class="compare" v-for="m in chosen" :key="m.id">
-                <div>
-                  <b>{{ m.name }}</b>
-                  <p class="small">
-                    {{ m.brand }} {{ m.specification }} {{ m.model }} · {{ m.purchaseChannel || m.url }}
-                  </p>
-                  <p v-if="m.reason">{{ m.reason }}</p>
-                </div>
-                <span>{{ m.quantityMilli / 1000 }}{{ m.unit }} × {{ money(m.priceCents) }}</span
-                ><b>¥{{ money(subtotal(m)) }}</b>
-              </div>
-              <p v-if="draft.selectionRationale">选材理由　{{ draft.selectionRationale }}</p>
-              <p v-if="draft.budgetNote">预算说明　{{ draft.budgetNote }}</p>
-              <div class="row wrap" v-if="step === 3 && editing">
-                <label><input type="checkbox" v-model="photos" /> 附商品图片</label
-                ><label><input type="checkbox" v-model="qr" /> 附链接二维码</label
-                ><button class="text-button" @click="preview(true)">查看草稿 PDF</button>
-              </div>
-              <div v-if="step === 2 && editing && warnings.length" class="stack">
-                <b>待核对 · {{ warnings.length }}</b
-                ><button class="repair" v-for="e in warnings" :key="e.id" @click="focus(e.id)">
-                  {{ e.label }} <ChevronRight :size="14" />
-                </button>
-              </div>
-              <button
-                class="button"
-                v-if="owner && p.status === 'submitted'"
-                @click="mutate({ type: 'reopen' })"
-              >
-                重新编辑并保留原版
-              </button>
-            </div></template
-          >
-        </section>
-        <aside class="panel rail">
-          <div class="budget-summary">
-            <small>预计预算 · 人民币</small>
-            <strong class="amount"><NumberTicker :value="budget(draft)" :format="formatYuan" /></strong>
-            <small>{{ chosen.length }} 项已选购</small>
-            <dl class="budget-breakdown">
-              <div>
-                <dt>
-                  备选商品 <small>· {{ alternativeCount }} 项</small>
-                </dt>
-                <dd><NumberTicker :value="alternativesTotal(draft)" :format="formatYuan" /></dd>
-              </div>
-              <div>
-                <dt title="数量或单价待核实的商品">待核实</dt>
-                <dd :class="{ 'budget-pending': pendingPriceCount > 0 }">{{ pendingPriceCount }} 项</dd>
-              </div>
-            </dl>
-          </div>
-          <div class="stack">
-            <h2>参与人员</h2>
-            <p class="row">
-              <span class="grow">{{ p.author }} · 发起人</span
-              ><small>{{ !dirty && p.authorConfirmed ? '已确认' : '待确认' }}</small>
-            </p>
-            <p v-if="p.partner" class="row">
-              <span class="grow">{{ p.partner.name }}</span><small>{{
-                accepted
-                  ? !dirty && p.partnerConfirmed
-                    ? '已确认'
-                    : '待确认'
-                  : inviteLabels[p.partner.status]
-              }}</small>
-            </p>
-            <small>{{
-              store.session ? '共享服务 · ' + store.session.user.displayName : '本机演练（非多人协作）'
-            }}</small>
-            <select
-              v-if="!store.session && p.partner"
-              v-model="localRole"
-              :disabled="dirty || busy || saving"
-              aria-label="本机角色"
-            >
-              <option value="initiator">发起人</option>
-              <option value="partner">协作者</option>
-            </select>
-            <button v-if="editing && owner && !p.partner" class="button" @click="inviteDialog">
-              <UserPlus />邀请一名同学
-            </button>
-            <button
-              class="text-button"
-              v-if="editing && owner && p.partner"
-              @click="mutate({ type: 'removeInvite' })"
-            >
-              {{ accepted ? '解除协作' : '撤销邀请' }}
-            </button>
-            <div v-if="!owner && role === 'partner' && p.partner?.status === 'pending'" class="row">
-              <button class="button primary" @click="mutate({ type: 'respondInvite', accept: true })">
-                接受</button
-              ><button class="button" @click="mutate({ type: 'respondInvite', accept: false })">
-                拒绝
-              </button>
-            </div>
-          </div>
-          <div class="stack">
-            <small v-if="feedback" role="status">{{ feedback }}</small>
-            <small v-if="editing && p.partner?.status === 'pending'">请等待同学响应，或撤销邀请。</small>
-            <button
-              v-if="
-                (writable && step < 3) ||
-                (editing && owner && step === 3) ||
-                (!editing && p.submittedRevision && step === 3)
-              "
-              class="button primary"
-              :disabled="
-                busy ||
-                !!conflict ||
-                (step === 2 && !!((signature && !ready) || p.partner?.status === 'pending'))
-              "
-              @click="next"
-            >
-              {{ busy ? '处理中…' : action }}
-            </button>
-            <button
-              v-else-if="!editing && p.submittedRevision && step === 2"
-              class="button primary"
-              @click="go(3)"
-            >
-              查看文件
-            </button>
-            <small v-else-if="editing && step === 3">由发起人生成正式申请。</small>
-            <button class="button" v-if="step > (editing ? 0 : 2)" @click="go(step - 1)">上一步</button>
-            <button class="text-button" @click="panel('history')">
-              <History :size="14" /> 版本与记录
-            </button>
-          </div>
-        </aside>
-      </div></template
-    >
+        <button class="text-button" @click="panel('history')"><History />版本与记录</button>
+        <span class="grow" />
+        <span
+          >意向合计　<b class="tabular">¥{{ money(budget(draft)) }}</b></span
+        >
+        <button
+          class="button"
+          v-if="owner && p.status === 'submitted'"
+          :disabled="busy"
+          @click="mutate({ type: 'reopen' })"
+        >
+          重新编辑
+        </button>
+        <button
+          class="button primary"
+          v-if="writable || p.submittedRevision"
+          :disabled="busy || !!conflict || (editing && !!signature && !ready)"
+          @click="exportList"
+        >
+          <FileText />{{
+            busy
+              ? '处理中…'
+              : !editing
+                ? '查看并保存 Excel'
+                : accepted && !ready
+                  ? '确认清单'
+                  : '定稿并导出 Excel'
+          }}
+        </button>
+      </section>
+      <div v-if="removed" class="row">
+        已移除物料<button class="text-button" @click="travel()">撤销</button>
+      </div>
+      <small role="status" v-if="feedback">{{ feedback }}</small>
+      <div v-if="p.partner" class="row wrap">
+        <span>{{ p.partner.name }} · {{ inviteLabels[p.partner.status] }}</span>
+        <select
+          v-if="!store.session"
+          aria-label="本机角色"
+          v-model="localRole"
+          :disabled="dirty || busy || saving"
+        >
+          <option value="initiator">发起人</option>
+          <option value="partner">协作者</option>
+        </select>
+        <button v-if="editing && owner" class="text-button" @click="mutate({ type: 'removeInvite' })">
+          {{ accepted ? '解除协作' : '撤销邀请' }}
+        </button>
+        <template v-if="!owner && p.partner.status === 'pending'"
+          ><button class="button" @click="mutate({ type: 'respondInvite', accept: true })">接受</button
+          ><button class="button" @click="mutate({ type: 'respondInvite', accept: false })">
+            拒绝
+          </button></template
+        >
+      </div>
+      <CollegeRows :items="draft.materials" :locked="!writable || busy" @remove="remove" />
+      <p v-if="!draft.materials.length" class="muted">添加物料或使用 AI 导入商品。</p>
+    </template>
     <p v-else-if="busy" role="status">正在读取话题…</p>
     <ImportGoods :clipboard="fromClipboard" v-if="modal === 'import'" @add="append" @close="modal = ''" />
+    <ExcelDialog
+      v-if="modal === 'excel' && excel"
+      :doc="excel.doc"
+      :form="excel.form"
+      :draft="excel.draft"
+      :issue="excel.issue"
+      :frozen="!!excel.archive"
+      :legacy="!!excel.legacy"
+      :busy="busy"
+      :saved="saved"
+      :error="logError"
+      @submit="submitExcel"
+      @close="closeFile"
+      @legacy="openLegacy"
+    />
     <PdfPreviewDialog
-      v-if="modal === 'pdf' && pdf"
+      v-else-if="modal === 'pdf' && pdf"
       title="申请表预览"
       :pages="pdf.pages"
       :filename="pdf.name + '.pdf'"
-      :draft="pdf.draft"
+      :draft="false"
       :saving="busy"
       :error="logError"
       :saved="saved"
@@ -898,13 +756,7 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
             <option v-for="u in users" :key="u.id" :value="u.id">
               {{ u.displayName }} · {{ u.username }}
             </option></select
-          ><input
-            v-else
-            autofocus
-            v-model.trim="invite"
-            maxlength="50"
-            placeholder="本机演练 · 同学姓名"
-          />
+          ><input v-else autofocus v-model.trim="invite" maxlength="50" placeholder="本机演练 · 同学姓名" />
           <button
             class="button primary"
             :disabled="!invite || busy"
@@ -921,9 +773,7 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
         >
         <template v-if="modal === 'archive'"
           ><p>归档后保留历史和已生成的文件，无法继续编辑。</p>
-          <button class="button primary" @click="mutate({ type: 'archiveTopic' })">
-            确认归档
-          </button></template
+          <button class="button primary" @click="mutate({ type: 'archiveTopic' })">确认归档</button></template
         >
         <template v-if="modal === 'discard'"
           ><p>确定删除未合并的本机修改？</p>
@@ -939,9 +789,7 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
               <select v-model="score" :disabled="!!reply">
                 <option :value="0">讨论</option>
                 <option v-for="n in 5" :key="n" :value="n">{{ n }} 分</option></select
-              ><button class="button primary" :disabled="!message.trim() || busy" @click="post">
-                发布
-              </button>
+              ><button class="button primary" :disabled="!message.trim() || busy" @click="post">发布</button>
             </div>
           </div>
           <template v-if="history && modal === 'history'"
@@ -958,16 +806,11 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
           >
           <template v-else
             ><div
-              v-for="e in log.filter(
-                (e) => modal === 'history' || ['comment', 'rating'].includes(e.kind),
-              )"
+              v-for="e in log.filter((e) => modal === 'history' || ['comment', 'rating'].includes(e.kind))"
               :key="e.version"
               class="event5"
             >
-              <b
-                >{{ e.name }} · {{ eventLabels[e.kind] || e.kind }}
-                {{ e.score ? e.score + ' 分' : '' }}</b
-              >
+              <b>{{ e.name }} · {{ eventLabels[e.kind] || e.kind }} {{ e.score ? e.score + ' 分' : '' }}</b>
               <p>
                 <small>#{{ e.version }} · V{{ e.revision }} · {{ moment(e.at) }}</small>
               </p>
@@ -991,7 +834,7 @@ useDirectory(()=>p.value?[{label:'申报步骤',rows:stages.map((label,i)=>({
                 v-if="modal === 'history' && ['issued', 'submitted'].includes(e.kind)"
                 @click="preview(false, e.revision)"
               >
-                查看 PDF
+                查看申购清单
               </button>
             </div>
             <Pager
