@@ -32,6 +32,7 @@
 |---|---|---|
 |主题选择|src/ui/ThemePreview.vue|共用 3 个带选中状态的预览按钮，设置页内容区上限 944px|
 |动作反馈|src/ui/ActionButton.vue|action 返回 Promise，失败时拒绝，调用方提供具体错误信息|
+|可编辑多选|src/ui/MultiChoice.vue|可手填，向下键搜索，空格勾选，Esc 返回。多个值以顿号分隔。|
 |勾选|src/ui/Checkbox.vue|传 label、checked、mixed，监听 change|
 |菜单|src/ui/CommandMenu.vue|传 Command 数组，右键或更多按钮调用 show，保留键盘入口|
 |弹窗与数据|src/ui/Dialog.vue、NumberTicker.vue、Pager.vue、Empty.vue|复用原生模态、数值过渡、分页及空状态|

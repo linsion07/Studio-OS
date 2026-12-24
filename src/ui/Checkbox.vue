@@ -19,5 +19,6 @@ defineEmits<{ change: [checked: boolean] }>()
       <Minus v-if="mixed" :size="12" :stroke-width="2.7" />
       <Check v-else :size="12" :stroke-width="2.7" />
     </span>
+    <slot />
   </label>
 </template>

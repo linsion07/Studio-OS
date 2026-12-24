@@ -4,19 +4,39 @@ import { Trash2, CopyPlus } from 'lucide-vue-next'
 import { useWorkspace } from '../../store'
 import { money, subtotal, type Material, type SchoolRow, type Course } from './api'
 import { rowFor, courseLabel, syncRow } from './school'
+import MultiChoice from '../../ui/MultiChoice.vue'
+import { choices } from '../../ui/multiChoice'
 import AmountInput from '../ai/AmountInput.vue'
 const props = defineProps<{ items: Material[]; locked: boolean; preview?: boolean }>()
 const emit = defineEmits<{ remove: [ids: string[]] }>()
 const store = useWorkspace()
 const presets = computed(() => (props.preview ? [] : store.settings.courseTemplates || []))
+const fields = [
+  { key: 'teacher', label: '申报老师', placeholder: '姓名', limit: 48 },
+  { key: 'major', label: '专业', placeholder: '专业名称', limit: 80 },
+  { key: 'course', label: '对应课程', placeholder: '课程名称', limit: 80 },
+  { key: 'lab', label: '实验室（房间号）', placeholder: '房间号', limit: 48 },
+] as const
+const fieldsWithOptions = computed(() =>
+  fields.map((f) => ({
+    ...f,
+    options: choices(props.preview ? previewOptions[f.key] : presets.value.map((c) => c[f.key] || '')),
+  })),
+)
+const previewOptions = {
+  teacher: ['示例老师', '示例助教'],
+  major: ['电子信息', '自动化'],
+  course: ['电子技术实验', '模拟电路'],
+  lab: ['示例实验室', 'A102'],
+}
 const rows = computed(() => props.items.map((m) => ({ m, row: rowFor(m) })))
 function preset(e: Event, index?: number) {
   const target = e.target as HTMLSelectElement
   const c = presets.value[Number(target.value)]
   if (!c || !target.value) return
-  const { major, teacher, course, lab } = c
+  const patch = Object.fromEntries(Object.entries(c).filter(([, value]) => value.trim()))
   for (const [i, { m, row }] of rows.value.entries()) {
-    if (index === undefined || index === i) syncRow(m, { ...row, major, teacher, course, lab })
+    if (index === undefined || index === i) syncRow(m, { ...row, ...patch })
   }
   target.value = ''
 }
@@ -68,7 +88,10 @@ function merge(i: number) {
           <option value="">套用老师与专业</option>
           <option v-for="(c, k) in presets" :key="k" :value="k">{{ courseLabel(c) }}</option>
         </select>
-        <RouterLink v-if="!preview && !presets.length && !locked && i === 0" class="small" to="/settings/excel"
+        <RouterLink
+          v-if="!preview && !presets.length && !locked && i === 0"
+          class="small"
+          to="/settings/excel"
           >设置老师与专业模板</RouterLink
         >
         <span class="grow" />
@@ -109,34 +132,17 @@ function merge(i: number) {
         <label class="field">数量<AmountInput v-model="m.quantityMilli" :digits="3" /></label>
       </div>
       <div class="course-fields">
-        <label class="field"
-          >申报老师<input
-            :value="row.teacher"
-            @input="update(m, row, { teacher: ($event.target as HTMLInputElement).value })"
-            maxlength="48"
-            placeholder="姓名"
-        /></label>
-        <label class="field"
-          >专业<input
-            :value="row.major"
-            @input="update(m, row, { major: ($event.target as HTMLInputElement).value })"
-            maxlength="80"
-            placeholder="仅用于区分模板"
-        /></label>
-        <label class="field"
-          >对应课程<input
-            :value="row.course"
-            @input="update(m, row, { course: ($event.target as HTMLInputElement).value })"
-            maxlength="80"
-            placeholder="课程名称"
-        /></label>
-        <label class="field"
-          >实验室（房间号）<input
-            :value="row.lab"
-            @input="update(m, row, { lab: ($event.target as HTMLInputElement).value })"
-            maxlength="48"
-            placeholder="房间号"
-        /></label>
+        <MultiChoice
+          v-for="field in fieldsWithOptions"
+          :key="field.key"
+          :label="field.label"
+          :placeholder="field.placeholder"
+          :options="field.options"
+          :limit="field.limit"
+          :disabled="locked"
+          :model-value="row[field.key]"
+          @update:model-value="update(m, row, { [field.key]: $event })"
+        />
       </div>
       <div class="quotes">
         <div class="quote-line quote-header">

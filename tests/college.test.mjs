@@ -66,3 +66,25 @@ test('legacy material, draft label and quote guard', async () => {
   assert.ok(parts['xl/sharedStrings.xml'].includes('【草稿】'))
   assert.ok(parts['xl/worksheets/sheet1.xml'].includes('<f>J3</f>'))
 })
+
+test('independent multiple selections share one Excel item and preserve legacy string fields', async () => {
+  const { choices, toggleChoice } = await server.ssrLoadModule('/src/ui/multiChoice.ts')
+  assert.deepEqual(choices([' 甲 ', '乙、甲', '', '  ', '甲']), ['甲', '乙'])
+  assert.equal(toggleChoice('甲、乙', '甲', 48), '乙')
+  assert.equal(toggleChoice('乙', '乙', 48), '')
+  assert.equal(toggleChoice('甲', '乙', 2), '甲')
+  const item = example(1)
+  const row = item.school
+  row.teacher = toggleChoice(row.teacher, '乙老师', 48)
+  row.major = toggleChoice(row.major, '专业二', 80)
+  row.course = toggleChoice(row.course, '电工', 80)
+  row.lab = toggleChoice(row.lab, 'B207', 48)
+  assert.equal(checkRows([item]), '')
+  assert.equal(budget({ materials: [item] }), 158)
+  const doc = normalizeContent({ materials: [item] })
+  assert.deepEqual(doc.materials[0].school, row)
+  const xml = (await exportFile([item]))['xl/worksheets/sheet1.xml']
+  assert.ok(xml.includes('甲1、乙老师') && xml.includes('电路、电工') && xml.includes('A103、B207'))
+  assert.ok(!xml.includes('专业二'))
+  assert.ok(xml.includes('<f>SUM(K3:K236)</f><v>1.58</v>'))
+})

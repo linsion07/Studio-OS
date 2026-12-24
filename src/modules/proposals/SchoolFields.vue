@@ -19,13 +19,13 @@ defineProps<{ form: SchoolFields; presets: Course[] }>()
     </button>
   </div>
   <small class="wide" v-if="!presets.length"
-    >保存后，可以为每项物料单独选择模板，也可以应用到整张清单。</small
+    >可整行添加，也可单独填写老师、专业、课程或房间号。</small
   >
   <div v-for="(c, i) in presets" :key="i" class="course wide">
     <label class="field"
-      >申报老师<input required v-model.trim="c.teacher" maxlength="48" placeholder="老师姓名"
+      >申报老师<input v-model.trim="c.teacher" maxlength="48" placeholder="老师姓名"
     /></label>
-    <label class="field">专业<input v-model="c.major" maxlength="80" placeholder="仅作模板标识" /></label>
+    <label class="field">专业<input v-model="c.major" maxlength="80" placeholder="专业名称" /></label>
     <label class="field">对应课程<input v-model="c.course" maxlength="80" placeholder="课程名称" /></label>
     <label class="field">实验室（房间号）<input v-model="c.lab" maxlength="48" placeholder="房间号" /></label>
     <button type="button" class="icon-button" aria-label="移除模板" @click="presets.splice(i, 1)">

@@ -89,6 +89,16 @@ async function apply(patch: Partial<Settings>, done = '设置已保存') {
   }
 }
 
+async function saveTemplates() {
+  if (busy.value) return
+  const templates = courseTemplates.value.filter((c) => Object.values(c).some((v) => v.trim()))
+  await apply({
+    purchaseForm: { ...purchaseForm.value },
+    courseTemplates: templates.map((c) => ({ ...c })),
+  }, '申购模板已保存')
+  if (!error.value) courseTemplates.value = templates
+}
+
 function saveIdentity() {
   const name = studio.value.trim()
   if (!name) {
@@ -465,13 +475,13 @@ const shortcuts = [
         </form>
       </section>
       <form v-else-if="page.key === 'excel'" class="panel dialog-body form-grid"
-        @submit.prevent="apply({ purchaseForm: { ...purchaseForm }, courseTemplates:courseTemplates.map(c=>({...c})) }, '申购模板已保存')">
+        @submit.prevent="saveTemplates">
         <div class="wide">
           <h2>学院耗材申购清单</h2>
           <small>附件 2 · Excel 工作簿 · 每项三行 · A4 横向</small>
         </div>
         <SchoolFields :form="purchaseForm" :presets="courseTemplates" />
-        <small class="wide">专业仅用于选择模板，Excel 对应课程列填写课程名。修改模板不会改写已有清单。</small>
+        <small class="wide">每行可只填一项。保存后，申购时各字段可独立多选。专业不写入 Excel，其他多选值在同一格用顿号分隔。</small>
         <div class="wide row">
           <button class="button primary" :disabled="busy || !purchaseForm.heading.trim()">保存申购模板</button>
         </div>
